@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bezio's own document format. .bezio is what it saves; .vectorcraft and .drawcraft are the older
+     names of the same format, which it still opens. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-bezio">
+    <comment>Bezio document</comment>
+    <generic-icon name="image-x-generic"/>
+    <glob pattern="*.bezio"/>
+    <glob pattern="*.vectorcraft"/>
+    <glob pattern="*.drawcraft"/>
+  </mime-type>
+</mime-info>

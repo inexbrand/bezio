@@ -1,0 +1,64 @@
+# Quick static checks for the release pipeline (seconds, no Rust build): workflow syntax
+# (actionlint), the packaging shell scripts (shellcheck) and PowerShell scripts (the PowerShell
+# parser), the Linux desktop entry and AppStream metadata, and Bezio's package identity
+# (packaging/check-app-specific.sh).
+name: Packaging lint
+
+on:
+  push:
+    branches: [main, release]
+    paths: [".github/workflows/**", "packaging/**", "assets/brand/**"]
+  pull_request:
+    paths: [".github/workflows/**", "packaging/**", "assets/brand/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packaging-lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    # The Ubuntu the Linux packages are built on, so appstreamcli is the same version as there.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the linters
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends shellcheck desktop-file-utils appstream python3-yaml
+          # actionlint, pinned and checked against its published SHA-256.
+          curl -fsSL -o "$RUNNER_TEMP/actionlint.tar.gz" \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+      - name: Workflows (actionlint, with shellcheck on their run scripts)
+        run: '"$RUNNER_TEMP/actionlint" -color'
+      - name: Shell scripts (shellcheck)
+        run: |
+          set -euo pipefail
+          mapfile -t scripts < <(git ls-files 'packaging/*.sh')
+          shellcheck --severity=warning --external-sources "${scripts[@]}"
+      - name: PowerShell scripts (parse)
+        shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($f in git ls-files 'packaging/*.ps1') {
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errors)
+            foreach ($e in $errors) { Write-Output "::error file=$f,line=$($e.Extent.StartLineNumber)::$($e.Message)"; $failed = $true }
+          }
+          if ($failed) { exit 1 }
+      - name: Desktop entry and AppStream metadata
+        run: |
+          set -euo pipefail
+          desktop-file-validate packaging/linux/com.inexbrand.bezio.desktop
+          sed -e "s/@VERSION@/0.0.0/g" -e "s/@DATE@/2026-01-01/g" packaging/linux/com.inexbrand.bezio.metainfo.xml.in \
+            >"$RUNNER_TEMP/com.inexbrand.bezio.metainfo.xml"
+          appstreamcli validate --no-net --explain "$RUNNER_TEMP/com.inexbrand.bezio.metainfo.xml"
+      - name: Package identity
+        run: packaging/check-app-specific.sh

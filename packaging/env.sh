@@ -1,0 +1,91 @@
+# shellcheck shell=bash
+# Shared setup for the packaging scripts. Source it: `. "$(dirname "$0")/../env.sh"`.
+#
+# Exports:
+#   ROOT                    workspace root
+#   VERSION                 [workspace.package] version from Cargo.toml (override: BEZIO_VERSION,
+#                           or the older VECTORCRAFT_VERSION)
+#   DIST                    output directory for release artifacts (default: $ROOT/dist/release)
+#   VECTORCRAFT_BUILD_SHA   git commit baked into the binaries (see crates/engine/src/build_info.rs;
+#                           the variable keeps its old name, which the build reads)
+#   VECTORCRAFT_BUILD_DATE   UTC build date, YYYY-MM-DD
+#   CARGO_TARGET_DIR        cargo's target dir (default: $ROOT/target)
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export ROOT
+
+# The version lives in exactly one place: `[workspace.package] version` in the root Cargo.toml.
+# (`cargo xtask version` prints the same thing; awk avoids compiling xtask here.)
+workspace_version() {
+  awk '
+    /^\[/ { in_pkg = ($0 == "[workspace.package]") ; next }
+    in_pkg && $1 == "version" { gsub(/[" ]/, "", $3); print $3; exit }
+  ' "$ROOT/Cargo.toml"
+}
+
+VERSION="${BEZIO_VERSION:-${VECTORCRAFT_VERSION:-$(workspace_version)}}"
+if [ -z "$VERSION" ]; then
+  echo "error: could not read [workspace.package] version from $ROOT/Cargo.toml" >&2
+  exit 1
+fi
+export VERSION
+
+DIST="${DIST:-$ROOT/dist/release}"
+mkdir -p "$DIST"
+export DIST
+
+if [ -z "${VECTORCRAFT_BUILD_SHA:-}" ]; then
+  VECTORCRAFT_BUILD_SHA="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)"
+fi
+export VECTORCRAFT_BUILD_SHA
+export VECTORCRAFT_BUILD_DATE="${VECTORCRAFT_BUILD_DATE:-$(date -u +%Y-%m-%d)}"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
+
+# Emit a GitHub Actions warning (plain stderr outside Actions).
+warn() {
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::warning::$*"; else echo "warning: $*" >&2; fi
+}
+
+# Copy licence and readme files that exist into a package directory.
+copy_docs() {
+  local dest="$1" f
+  for f in README.md LICENSE LICENSE-MIT LICENSE-APACHE COPYRIGHT NOTICE ASSETS.md; do
+    if [ -f "$ROOT/$f" ]; then cp "$ROOT/$f" "$dest/"; fi
+  done
+  if [ -d "$ROOT/licenses" ]; then
+    mkdir -p "$dest/licenses"
+    cp -R "$ROOT/licenses/." "$dest/licenses/"
+  fi
+  copy_font_licences "$dest"
+}
+
+# Built with a fonts checkout (the optional CRAFT_FONTS_DIR build option): the embedded fonts'
+# licences go with the package, as OFL-<family dir>.txt. Nothing to do without it.
+copy_font_licences() {
+  local dest="$1" ofl family
+  [ -n "${CRAFT_FONTS_DIR:-}" ] || return 0
+  for ofl in "$CRAFT_FONTS_DIR"/fonts/*/OFL.txt; do
+    [ -f "$ofl" ] || continue
+    family="$(basename "$(dirname "$ofl")")"
+    cp "$ofl" "$dest/OFL-$family.txt"
+  done
+}
+
+# Install the Bezio mark as the freedesktop theme icon, named after the app id:
+# <share>/icons/hicolor/<size>/apps/com.inexbrand.bezio.png (128, 256 and 512 px; desktops scale
+# them down) and hicolor/scalable/apps/com.inexbrand.bezio.svg. Usage: install_icons <share dir>.
+BEZIO_APP_ID=com.inexbrand.bezio
+install_icons() {
+  local share="$1" s
+  for s in 128 256 512; do
+    mkdir -p "$share/icons/hicolor/${s}x${s}/apps"
+    cp "$ROOT/assets/brand/bezio-mark-$s.png" "$share/icons/hicolor/${s}x${s}/apps/$BEZIO_APP_ID.png"
+  done
+  mkdir -p "$share/icons/hicolor/scalable/apps"
+  cp "$ROOT/assets/brand/bezio-mark.svg" "$share/icons/hicolor/scalable/apps/$BEZIO_APP_ID.svg"
+}
+
+# Portable SHA-256 of a file (prints just the hash).
+sha256() {
+  if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}

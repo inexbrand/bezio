@@ -1,0 +1,56 @@
+# FreeBSD build and package check in a QEMU VM (vmactions/freebsd-vm): builds the app and the CLI
+# with FreeBSD's Rust package and makes packaging/freebsd/package.sh's tarball.
+name: FreeBSD
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/freebsd.yml"
+      - "packaging/freebsd/**"
+      - "packaging/env.sh"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "crates/**"
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/freebsd.yml"
+      - "packaging/freebsd/**"
+      - "packaging/env.sh"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "crates/**"
+  workflow_dispatch:
+
+concurrency:
+  group: freebsd-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  freebsd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build and package in FreeBSD 14.3
+        uses: vmactions/freebsd-vm@c46abacb49f09938ca4e1702d15d836285d694cc # v1.5.9
+        with:
+          release: "14.3"
+          # A release build of the workspace needs more than the default memory.
+          mem: "12288"
+          usesh: true
+          sync: rsync
+          copyback: true
+          prepare: |
+            pkg install -y bash git rust pkgconf libxkbcommon wayland libX11 libXcursor libXi libXrandr
+          run: |
+            bash packaging/freebsd/package.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bezio-freebsd-x86_64
+          path: dist/release/bezio-*-freebsd-*.tar.gz
+          if-no-files-found: error

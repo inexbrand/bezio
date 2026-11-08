@@ -1,0 +1,30 @@
+[package]
+name = "vectorcraft-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Bezio's cloud file server: keeps documents with share links (edit or view) and serves the web app (headless, native only)"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "bezio-server"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+vectorcraft-cloud = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+log = { workspace = true }
+# A small blocking HTTP server (worker threads, no async runtime).
+tiny_http = "0.12"
+# Hashes of tokens: the server never keeps a token itself.
+sha2 = "0.10"
+# Ids and tokens: 128 bits from the operating system's random numbers.
+getrandom = "0.4"
+env_logger = { version = "0.11", default-features = false, features = ["humantime"] }

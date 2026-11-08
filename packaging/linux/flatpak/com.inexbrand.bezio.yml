@@ -1,0 +1,65 @@
+# Flatpak manifest for Bezio, ready for a Flathub submission.
+#
+# Flatpak builds run offline, so the crate sources must be vendored first. From the repo root:
+#
+#   curl -fsSLO https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/master/cargo/flatpak-cargo-generator.py
+#   python3 flatpak-cargo-generator.py Cargo.lock -o packaging/linux/flatpak/cargo-sources.json
+#   flatpak-builder --user --install --force-clean build-flatpak packaging/linux/flatpak/com.inexbrand.bezio.yml
+#   flatpak run com.inexbrand.bezio
+#
+# For Flathub, replace the `dir` source with a `git` source pinned to a release tag and commit.
+# Release bundles (.flatpak on GitHub Releases) use com.inexbrand.bezio.bundle.yml instead.
+id: com.inexbrand.bezio
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: bezio
+finish-args:
+  # Keep identical to com.inexbrand.bezio.bundle.yml (the release bundle); comments there.
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Open/Save dialogs use the file-chooser portal (rfd), and drag-and-drop uses the document
+  # portal, so broad filesystem access isn't needed. Pictures is granted for opening files by
+  # path from the command line.
+  - --filesystem=xdg-pictures
+  - --filesystem=~/.fonts:ro
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+modules:
+  - name: bezio
+    buildsystem: simple
+    build-options:
+      env:
+        CARGO_HOME: /run/build/bezio/cargo
+        CARGO_NET_OFFLINE: 'true'
+    build-commands:
+      - cargo --offline build --release --locked -p vectorcraft
+      # Package vectorcraft builds the binary bezio.
+      - install -Dm755 target/release/bezio /app/bin/bezio
+      - install -Dm644 packaging/linux/com.inexbrand.bezio.desktop /app/share/applications/com.inexbrand.bezio.desktop
+      - install -Dm644 packaging/linux/com.inexbrand.bezio.mime.xml /app/share/mime/packages/com.inexbrand.bezio.xml
+      # The Bezio mark as the theme icon (as install_icons in packaging/env.sh).
+      - >-
+        for s in 128 256 512; do
+        install -Dm644 assets/brand/bezio-mark-$s.png /app/share/icons/hicolor/${s}x${s}/apps/com.inexbrand.bezio.png;
+        done;
+        install -Dm644 assets/brand/bezio-mark.svg /app/share/icons/hicolor/scalable/apps/com.inexbrand.bezio.svg
+      - >-
+        version=$(awk '/^\[/{p=($0=="[workspace.package]");next} p&&$1=="version"{gsub(/[" ]/,"",$3);print $3;exit}' Cargo.toml);
+        install -d /app/share/metainfo;
+        sed -e "s/@VERSION@/$version/" -e "s/@DATE@/$(date -u +%Y-%m-%d)/"
+        packaging/linux/com.inexbrand.bezio.metainfo.xml.in > /app/share/metainfo/com.inexbrand.bezio.metainfo.xml
+    sources:
+      - type: dir
+        path: ../../..
+        skip:
+          - target
+          - dist
+          - corpus
+          - build-flatpak
+          - .flatpak-builder
+      - cargo-sources.json
