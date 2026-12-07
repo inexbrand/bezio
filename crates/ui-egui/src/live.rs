@@ -12,15 +12,14 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Weak};
 
+use craft_geom::Point;
 use egui::{Color32, CornerRadius, Pos2, Shape, Stroke, pos2, vec2};
 use serde_json::{Value, json};
 use vectorcraft_cloud::CloudRef;
 use vectorcraft_cloud::live::{self, ImageData, Images, LIVE_PATH, Peer, ToClient, ToServer};
 use vectorcraft_doc::Document;
-use vectorcraft_geom::Point;
 
 use crate::VectorcraftApp;
-use crate::canvas::Xf;
 
 /// What a socket tells the app.
 #[derive(Clone, Debug, PartialEq)]
@@ -584,7 +583,7 @@ fn color32(c: [u8; 3]) -> Color32 {
 
 /// On the canvas, after the art: note the pointer, draw the others' cursors and chat, and this
 /// person's chat box.
-pub fn canvas(app: &mut VectorcraftApp, ui: &mut egui::Ui, painter: &egui::Painter, xf: &Xf) {
+pub fn canvas(app: &mut VectorcraftApp, ui: &mut egui::Ui, painter: &egui::Painter, xf: &craft::behavior::CanvasView) {
     let joined = app.live.room.as_ref().is_some_and(|r| r.you.is_some());
     if !joined {
         app.live.pointer = None;
@@ -687,13 +686,14 @@ pub fn avatars(app: &mut VectorcraftApp, ui: &mut egui::Ui) {
     ui.add_space(6.0);
     if extra > 0 {
         let (r, _) = ui.allocate_exact_size(vec2(26.0, 26.0), egui::Sense::hover());
-        let t = crate::theme::Tokens::get(ui.ctx());
-        ui.painter().circle_filled(r.center(), 12.0, t.button);
-        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, format!("+{extra}"), egui::FontId::proportional(11.0), t.text);
+        let v = ui.visuals();
+        let (fill, text) = (v.widgets.inactive.bg_fill, v.text_color());
+        ui.painter().circle_filled(r.center(), 12.0, fill);
+        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, format!("+{extra}"), egui::FontId::proportional(11.0), text);
     }
     for (name, color, me) in people {
         let (r, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), if me { egui::Sense::click() } else { egui::Sense::hover() });
-        ui.painter().circle(r.center(), 12.0, color32(color), Stroke::new(2.0, crate::theme::Tokens::get(ui.ctx()).panel));
+        ui.painter().circle(r.center(), 12.0, color32(color), Stroke::new(2.0, ui.visuals().panel_fill));
         let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
         ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, initial, egui::FontId::proportional(12.0), Color32::WHITE);
         let tip = if me { format!("{name} · {}", tl!("You (click to change your name)")) } else { name };

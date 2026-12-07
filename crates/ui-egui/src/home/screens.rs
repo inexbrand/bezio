@@ -18,7 +18,7 @@ const FORM_W: f32 = 380.0;
 
 /// Draw `screen` in `rect`.
 pub fn show(app: &mut VectorcraftApp, ui: &mut Ui, rect: Rect, screen: Screen) {
-    let p = look::palette(ui.ctx());
+    let p = look::palette(ui);
     ui.painter().rect_filled(rect, 0.0, p.card);
     let art = match screen {
         Screen::SignIn => Art::SignIn,

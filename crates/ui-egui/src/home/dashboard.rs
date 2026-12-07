@@ -28,7 +28,7 @@ const SIDEBAR_PROJECTS: usize = 8;
 
 /// Draw the dashboard in `rect`.
 pub fn show(app: &mut VectorcraftApp, ui: &mut Ui, rect: Rect) {
-    let p = look::palette(ui.ctx());
+    let p = look::palette(ui);
     ui.painter().rect_filled(rect, 0.0, p.window);
     upload_thumbs(app, ui.ctx());
     let forced = rect.width() < 760.0;
@@ -1175,7 +1175,7 @@ fn templates(app: &mut VectorcraftApp, ui: &mut Ui, p: &Palette) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(12.0, 12.0);
             for s in presets {
-                if crate::dialogs::preset_card(ui, &s, false).clicked() {
+                if preset_card(ui, p, &s).clicked() {
                     chosen = Some(s.name.clone());
                 }
             }
@@ -1185,6 +1185,30 @@ fn templates(app: &mut VectorcraftApp, ui: &mut Ui, p: &Palette) {
     if let Some(name) = chosen {
         run(app, "home.newDesign", json!({ "preset": name }));
     }
+}
+
+/// A preset card: a page-proportioned thumbnail, the name and the size. Returns the card's response.
+fn preset_card(ui: &mut Ui, p: &Palette, s: &vectorcraft_engine::cmd::newdoc::DocSettings) -> Response {
+    let label = crate::dialogs::preset_name(&s.name).to_string();
+    let (r, resp) = ui.allocate_exact_size(vec2(146.0, 150.0), Sense::click());
+    let painter = ui.painter();
+    painter.rect_filled(r, CornerRadius::same(6), if resp.hovered() { p.muted } else { p.card });
+    painter.rect_stroke(r, CornerRadius::same(6), Stroke::new(1.0, p.border), StrokeKind::Inside);
+    let (w, h) = (s.width.max(1e-9), s.height.max(1e-9));
+    let k = if w.is_finite() && h.is_finite() { (60.0 / w.max(h)) as f32 } else { 0.0 };
+    let page = Rect::from_center_size(r.center_top() + vec2(0.0, 48.0), vec2((w as f32 * k).max(4.0), (h as f32 * k).max(4.0)));
+    painter.rect_filled(page.translate(vec2(2.0, 2.0)), 0.0, Color32::from_black_alpha(60));
+    painter.rect_filled(page, 0.0, Color32::WHITE);
+    let mut job =
+        egui::text::LayoutJob::single_section(label.clone(), egui::TextFormat { font_id: look::semibold(11.5), color: p.text, ..Default::default() });
+    job.halign = egui::Align::Center;
+    job.wrap = egui::text::TextWrapping { max_width: r.width() - 14.0, max_rows: 2, break_anywhere: false, overflow_character: Some('…') };
+    let name = ui.ctx().fonts_mut(|f| f.layout_job(job));
+    let name_h = name.size().y;
+    let painter = ui.painter();
+    painter.galley(pos2(r.center().x, r.top() + 94.0), name, p.text);
+    painter.text(pos2(r.center().x, r.top() + 98.0 + name_h), egui::Align2::CENTER_TOP, s.size_label(), look::regular(11.0), p.text2);
+    resp.on_hover_text(label)
 }
 
 /// Without an account: the files opened on this device and the cloud files remembered here.

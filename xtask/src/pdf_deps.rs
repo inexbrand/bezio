@@ -1,14 +1,25 @@
-//! Verify that PDF reading and writing use one shared crate and the patched backends, all from
-//! the vendored snapshots under `vendor/` (see `vendor/README.md`).
+//! Verify that PDF reading and writing use one immutable shared crate and patched backends.
 
 use std::path::Path;
 use std::process::Command;
 
 use serde_json::Value;
 
-/// Each package must resolve exactly once, at this version, from `vendor/<name>/Cargo.toml`.
-const PACKAGES: &[(&str, &str)] =
-    &[("craft-pdf", "0.1.0"), ("krilla", "0.8.2"), ("hayro-syntax", "0.7.2"), ("hayro-interpret", "0.7.0"), ("hayro-jbig2", "0.3.0")];
+const REV: &str = "a602ff4692de25f9d13b8bec0e285877f984a5fc";
+const PACKAGES: &[(&str, &str, &str)] = &[
+    ("craft-pdf", "0.1.0", REV),
+    ("krilla", "0.8.2", REV),
+    ("hayro-syntax", "0.7.2", REV),
+    ("hayro-interpret", "0.7.0", REV),
+    ("hayro-jbig2", "0.3.0", REV),
+    ("hayro-cmap", "0.1.0", REV),
+    ("hayro-postscript", "0.1.0", REV),
+];
+
+/// The resolved source of a craft-libs package at `rev`.
+fn source(rev: &str) -> String {
+    format!("git+https://github.com/storytold/craft-libs?rev={rev}#{rev}")
+}
 
 pub fn run(root: &Path) -> Result<(), String> {
     let output = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
@@ -21,24 +32,21 @@ pub fn run(root: &Path) -> Result<(), String> {
     }
     let metadata: Value = serde_json::from_slice(&output.stdout).map_err(|e| format!("cargo metadata: {e}"))?;
     validate(&metadata)?;
-    println!("PDF: shared crate and patched backends resolve once each, from vendor/");
+    println!("PDF: shared crate and patched backends match their pinned sources");
     Ok(())
 }
 
 fn validate(metadata: &Value) -> Result<(), String> {
     let packages = metadata.get("packages").and_then(Value::as_array).ok_or("cargo metadata has no packages")?;
-    for &(name, version) in PACKAGES {
+    for &(name, version, rev) in PACKAGES {
+        let source = source(rev);
         let mut found = packages.iter().filter(|p| p.get("name").and_then(Value::as_str) == Some(name));
         let package = found.next().ok_or_else(|| format!("{name}: missing resolved package"))?;
         if found.next().is_some() {
             return Err(format!("{name}: expected one resolved package"));
         }
-        let manifest = package.get("manifest_path").and_then(Value::as_str).unwrap_or_default().replace('\\', "/");
-        let vendored = manifest.ends_with(&format!("/vendor/{name}/Cargo.toml"));
-        // A path dependency has no `source`; a registry or git copy would have one.
-        let local = package.get("source").is_none_or(Value::is_null);
-        if package.get("version").and_then(Value::as_str) != Some(version) || !local || !vendored {
-            return Err(format!("{name}: expected {version} from vendor/{name}; got {package}"));
+        if package.get("version").and_then(Value::as_str) != Some(version) || package.get("source").and_then(Value::as_str) != Some(source.as_str()) {
+            return Err(format!("{name}: expected {version} from {source}; got {package}"));
         }
     }
     Ok(())
@@ -50,25 +58,17 @@ mod tests {
     use serde_json::json;
 
     fn metadata() -> Value {
-        let packages: Vec<_> = PACKAGES
-            .iter()
-            .map(|(name, version)| {
-                json!({
-                    "name":name, "version":version, "source":null,
-                    "manifest_path":format!("D:\\work\\bezio\\vendor\\{name}\\Cargo.toml")
-                })
-            })
-            .collect();
+        let packages: Vec<_> = PACKAGES.iter().map(|(name, version, rev)| json!({"name":name, "version":version, "source":source(rev)})).collect();
         json!({"packages": packages})
     }
 
     #[test]
-    fn accepts_vendored_pdf_packages_without_changing_printer_transport() {
+    fn accepts_pinned_pdf_packages_without_changing_printer_transport() {
         let mut m = metadata();
         m["packages"]
             .as_array_mut()
             .unwrap()
-            .push(json!({"name":"craft-print", "version":"0.1.0", "source":null, "manifest_path":"/work/bezio/vendor/craft-print/Cargo.toml"}));
+            .push(json!({"name":"craft-print", "version":"0.1.0", "source":"git+https://github.com/storytold/craft-libs?rev=d991bf6792f8ade99c51358bf3c1d902c8cd96b5#d991bf6792f8ade99c51358bf3c1d902c8cd96b5"}));
         assert!(validate(&m).is_ok());
     }
 
@@ -86,13 +86,13 @@ mod tests {
     }
 
     #[test]
-    fn rejects_registry_git_unvendored_and_version_drift() {
+    fn rejects_registry_local_version_and_revision_drift() {
         for index in 0..PACKAGES.len() {
             for (field, value) in [
+                ("source", Value::Null),
                 ("source", json!("registry+https://github.com/rust-lang/crates.io-index")),
-                ("source", json!("git+https://example.com/libs?rev=abc#abc")),
-                ("manifest_path", json!("/home/u/.cargo/registry/src/x/Cargo.toml")),
-                ("manifest_path", Value::Null),
+                ("source", json!("git+https://github.com/storytold/craft-libs?branch=main#other")),
+                ("source", json!(source("92d392cff132eaf53e13afff77f38b5c11b73aa0"))),
                 ("version", json!("0.99.0")),
             ] {
                 let mut m = metadata();

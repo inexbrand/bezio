@@ -2,7 +2,7 @@
 //! nearer faces covering them, irrespective of their winding or which side faces the camera.
 //! This preserves interiors visible through open ends and partial sweeps.
 
-use vectorcraft_geom::{PathData, Point, Rect, SubPath};
+use craft_geom::{PathData, Point, Rect, SubPath};
 
 use crate::{Face, MAX_FACES, ShadeGradient};
 #[path = "visibility_parts.rs"]
@@ -23,6 +23,10 @@ pub struct VisibleFace {
     pub brightness: f64,
     pub depth: f64,
     pub gradient: Option<ShadeGradient>,
+    pub illumination: [f64; 3],
+    pub light_gradient: Option<crate::LightGradient>,
+    pub rgb_gradient: Option<crate::RgbGradient>,
+    pub highlight: Option<crate::Highlight>,
 }
 
 struct Polygon {
@@ -178,6 +182,9 @@ pub fn visible_faces(faces: &[Face]) -> Result<Vec<VisibleFace>, String> {
     if faces.iter().any(|f| {
         f.points.len() > 1026
             || !f.brightness.is_finite()
+            || f.illumination.iter().any(|v| !v.is_finite())
+            || f.light_gradient.is_some_and(|g| !g.is_finite())
+            || f.rgb_gradient.is_some_and(|g| !g.is_finite())
             || !f.depth.is_finite()
             || f.gradient.is_some_and(|g| [g.start.x, g.start.y, g.end.x, g.end.y, g.brightness[0], g.brightness[1]].iter().any(|v| !v.is_finite()))
             || f.points.iter().any(|p| !p.x.is_finite() || !p.y.is_finite() || p.x.abs().max(p.y.abs()) > 1e8)
@@ -193,7 +200,8 @@ pub fn visible_faces(faces: &[Face]) -> Result<Vec<VisibleFace>, String> {
     }) {
         return Err("Revolve visibility requires finite projected faces".into());
     }
-    let all = faces.iter().flat_map(|f| &f.points).copied().collect::<Vec<_>>();
+    let outlines = faces.iter().filter_map(|f| f.outline.as_ref()).flat_map(|o| o.subpaths.iter().flat_map(|s| s.anchors.iter().map(|a| a.p)));
+    let all = faces.iter().flat_map(|f| f.points.iter().copied()).chain(outlines).collect::<Vec<_>>();
     let total = bounds(&all);
     if total.width() <= 0.0 || total.height() <= 0.0 {
         return Ok(vec![]);
@@ -216,7 +224,9 @@ pub fn visible_faces(faces: &[Face]) -> Result<Vec<VisibleFace>, String> {
         if pieces.is_empty() {
             continue;
         }
-        let source_bounds = bounds(&face.points);
+        // A face drawn as several contours, such as a cut side of a partial sweep, reaches past its
+        // own polygon: look for covers over all of its pieces.
+        let source_bounds = pieces.iter().map(|p| p.bounds).reduce(|a, b| a.union(b)).unwrap_or_else(|| bounds(&face.points));
         let mut fragments: Vec<_> = pieces.iter().map(|p| p.points.clone()).collect();
         let mut clipped = false;
         'covers: for tile in index.tiles(source_bounds) {
@@ -256,7 +266,16 @@ pub fn visible_faces(faces: &[Face]) -> Result<Vec<VisibleFace>, String> {
             return Err("Revolve visibility creates too many vector anchors".into());
         }
         let path = if !clipped { face.path() } else { PathData::new(fragments.into_iter().map(|p| SubPath::polyline(&p, true)).collect()) };
-        out.push(VisibleFace { path, brightness: face.brightness, depth: face.depth, gradient: face.gradient });
+        out.push(VisibleFace {
+            path,
+            brightness: face.brightness,
+            depth: face.depth,
+            gradient: face.gradient,
+            illumination: face.illumination,
+            light_gradient: face.light_gradient,
+            rgb_gradient: face.rgb_gradient,
+            highlight: face.highlight,
+        });
         // A completely covered face need not occupy the grid. Its coverage already belongs
         // to nearer faces; this keeps repeated overlapping surfaces bounded in practice.
         for candidate in source_covers {
@@ -273,17 +292,24 @@ pub fn visible_faces(faces: &[Face]) -> Result<Vec<VisibleFace>, String> {
 mod tests {
     use super::*;
     use crate::{Edge, Revolve, revolve};
-    use vectorcraft_geom::{BezPath, Shape};
+    use craft_geom::{BezPath, Shape};
 
     fn face(rect: Rect, brightness: f64) -> Face {
         Face {
             points: vec![Point::new(rect.x0, rect.y0), Point::new(rect.x1, rect.y0), Point::new(rect.x1, rect.y1), Point::new(rect.x0, rect.y1)],
             depth: brightness,
+            normal: [0.0, 0.0, 1.0],
             brightness,
             gradient: None,
+            illumination: [brightness; 3],
+            light_gradient: None,
+            rgb_gradient: None,
+            highlight: None,
             outline: None,
             cap: false,
             visibility_pieces: None,
+            surface: None,
+            plane: None,
         }
     }
 

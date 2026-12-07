@@ -1,10 +1,13 @@
 //! Loop → Bézier curves, and the pieces of that which centre lines use too.
 
+use craft_geom::{Anchor, AnchorKind, Point, SubPath};
 use kurbo::ParamCurveArea;
-use vectorcraft_geom::{Anchor, AnchorKind, Point, SubPath};
 
 use crate::contour::Loop;
-use crate::logo::{Cubic, Stats, Style, all_within, fit_open, fit_outline, resample_closed, resample_open, sample_cubics};
+use crate::logo::{
+    Cubic, Stats, Style, all_within, fit_cubics, fit_open, fit_outline, resample_closed, resample_open, sample_cubics, smooth_closed, smooth_pinned,
+    tangent,
+};
 use crate::subpixel::{self, Crack};
 
 #[cfg(test)]
@@ -140,7 +143,9 @@ pub(crate) fn fit_closed(pts: &[Point], style: &Style) -> Option<Vec<Cubic>> {
     let mut segs = fit_outline(&pts, style, &mut stats)?;
     // A fit that strayed was replaced by a plain one that nothing has checked: one that strays too
     // (a wild handle on a tiny or ragged loop) gives way to the outline's own points.
-    if stats.reverted > 0 && !all_within(&sample_cubics(&segs, 0.25), &resample_closed(&pts, 0.5).map_or_else(|| pts.clone(), |(p, _)| p), 1.5) {
+    let followed =
+        resample_closed(&pts, 0.5).map_or_else(|| pts.clone(), |(p, step)| if style.contour { smooth_closed(&p, style.sigma / step) } else { p });
+    if stats.reverted > 0 && !all_within(&sample_cubics(&segs, 0.25), &followed, 1.5) {
         segs = polygon(&pts, style.tol);
     }
     // A coarse fit of a tiny loop can be a single cubic. A closed editable
@@ -148,7 +153,9 @@ pub(crate) fn fit_closed(pts: &[Point], style: &Style) -> Option<Vec<Cubic>> {
     // a component (or hole) which survived Noise. Keep the positioned outline
     // instead; do not simplify it again with the tolerance that collapsed it.
     if segs.len() < 2 {
-        segs = polygon(&pts, 0.0);
+        // Try the fewest segments that keep the loop first (see `collapsed_loop`): the whole
+        // positioned outline made a looser Paths give more segments than a tighter one.
+        segs = collapsed_loop(&pts, style).unwrap_or_else(|| polygon(&pts, 0.0));
     }
     if style.upright {
         snap_upright(&mut segs, true, false);
@@ -171,6 +178,67 @@ pub(crate) fn fit_closed(pts: &[Point], style: &Style) -> Option<Vec<Cubic>> {
     Some(if flip { reversed(segs) } else { segs })
 }
 
+/// Whether `segs`, a closed chain of at least two cubics, keeps an area and follows `pts` (the
+/// points it was fitted to) within `reach` both ways.
+fn keeps_loop(segs: &[Cubic], pts: &[Point], reach: f64) -> bool {
+    let Some(&origin) = pts.first() else { return false };
+    // (The area about a nearby origin, which keeps the sum from cancelling far from zero.)
+    let area: f64 = segs
+        .iter()
+        .map(|c| {
+            let [a, b, cc, d] = c.map(|p| kurbo::Point::new(p.x - origin.x, p.y - origin.y));
+            kurbo::PathSeg::Cubic(kurbo::CubicBez::new(a, b, cc, d)).signed_area()
+        })
+        .sum();
+    segs.len() >= 2 && area.abs() > 0.25 && all_within(&sample_cubics(segs, 0.25), pts, reach) && all_within(pts, &sample_cubics(segs, 0.1), reach)
+}
+
+/// `style` with its tolerances made no looser than `tol`.
+fn tighter(style: &Style, tol: f64) -> Style {
+    Style { tol, line_tol: style.line_tol.min(tol), circle_tol: style.circle_tol.min(tol), ..*style }
+}
+
+/// The fewest-segment fit of a closed loop whose fit collapsed to one cubic (see `fit_closed`),
+/// if one keeps an area and stays within 1.5 × max(tol, 0.5) of the points: the fit at somewhat
+/// tighter tolerances (what a slightly higher Paths gives), then two cubics (split at the loop's
+/// start and its farthest point), then the outline simplified at `tol` and finer.
+fn collapsed_loop(pts: &[Point], style: &Style) -> Option<Vec<Cubic>> {
+    let tol = style.tol;
+    let first = *pts.first()?;
+    let dist = |i: usize| pts.get(i).map_or(0.0, |p| p.distance_squared(first));
+    let far = (1..pts.len()).max_by(|&i, &j| dist(i).total_cmp(&dist(j)).then(j.cmp(&i)))?;
+    let reach = tol.max(0.5) * 1.5;
+    let mut t = tol;
+    for _ in 0..3 {
+        t /= 1.5;
+        if let Some(segs) = fit_outline(pts, &tighter(style, t), &mut Stats::default())
+            && keeps_loop(&segs, pts, reach)
+        {
+            return Some(segs);
+        }
+    }
+    let mut halves = vec![];
+    for half in [pts.get(..=far)?.to_vec(), pts.get(far..)?.iter().copied().chain(std::iter::once(first)).collect::<Vec<_>>()] {
+        if half.len() < 2 {
+            return None;
+        }
+        let k = (half.len() / 4).max(1);
+        halves.extend(fit_cubics(&half, tangent(&half, 0, k, 1), tangent(&half, half.len() - 1, k, -1), f64::INFINITY));
+    }
+    if keeps_loop(&halves, pts, reach) {
+        return Some(halves);
+    }
+    let mut t = tol;
+    for _ in 0..4 {
+        let simple = polygon(pts, t);
+        if keeps_loop(&simple, pts, reach) {
+            return Some(simple);
+        }
+        t /= 2.0;
+    }
+    None
+}
+
 /// A piece of a loop between two junctions fitted, from its first point to its last. The same
 /// piece gives the same curve whichever way it runs (it is fitted from its end further left): the
 /// edge two regions share is one curve. `fixed_ends`: its ends are junctions and stay put (a centre
@@ -187,8 +255,11 @@ pub(crate) fn fit_piece(pts: &[Point], style: &Style, fixed_ends: bool) -> Vec<C
         pts.reverse();
     }
     let mut segs = fit_open(&pts, style, &mut Stats::default());
-    // Nothing else checks this fit: one that strays gives way to the piece's own points.
-    if !all_within(&sample_cubics(&segs, 0.25), &resample_open(&pts, 0.5).map_or_else(|| pts.clone(), |(p, _)| p), 1.5) {
+    // Nothing else checks this fit: one that strays from the points it follows (the contour of a
+    // smooth area follows them smoothed) gives way to the piece's own points.
+    let followed =
+        resample_open(&pts, 0.5).map_or_else(|| pts.clone(), |(p, step)| if style.contour { smooth_pinned(&p, style.sigma / step) } else { p });
+    if !all_within(&sample_cubics(&segs, 0.25), &followed, 1.5) {
         let mut keep = vec![false; n];
         rdp(&pts, 0, n - 1, style.tol, &mut keep);
         keep[0] = true;
@@ -205,22 +276,46 @@ pub(crate) fn fit_piece(pts: &[Point], style: &Style, fixed_ends: bool) -> Vec<C
     if fixed_ends && first == last && segs.len() < 2 {
         let area2: f64 = pts.windows(2).map(|p| (p[0] - first).cross(p[1] - first)).sum();
         if area2.is_finite() && area2.abs() > 1e-8 {
-            segs = pts.windows(2).filter(|p| p[0] != p[1]).map(|p| [p[0], p[0], p[1], p[1]]).collect();
+            // First the fit at somewhat tighter tolerances (what a slightly higher Paths gives), if
+            // it keeps two cubics, an area and the points' course; only then every positioned
+            // point (which made a looser Paths give more segments than a tighter one).
+            let reach = style.tol.max(0.5) * 1.5;
+            let mut t = style.tol;
+            let mut found = None;
+            for _ in 0..3 {
+                t /= 1.5;
+                let c = fit_open(&pts, &tighter(style, t), &mut Stats::default());
+                if keeps_loop(&c, &pts, reach) {
+                    found = Some(c);
+                    break;
+                }
+            }
+            segs = found.unwrap_or_else(|| pts.windows(2).filter(|p| p[0] != p[1]).map(|p| [p[0], p[0], p[1], p[1]]).collect());
         }
     }
     if flip { reversed(segs) } else { segs }
 }
 
+/// How far (px) the contour of a smooth area is smoothed: bumps shorter than about 8 px along it
+/// are noise.
+const CONTOUR_SIGMA: f64 = 4.0;
+
+/// The least fitting tolerance (px) for the contour of a smooth area.
+const CONTOUR_TOL: f64 = 0.5;
+
 /// Fit one loop of a `w × h` image into a closed Bézier subpath (pixel coordinates): its points
 /// are placed to a fraction of a pixel ([`subpixel::outline`], which explains `across`) and fitted
 /// as Flat Logo mode fits its outlines (corners restored, straight runs as lines, the rest as few
 /// curves as `style.tol` allows), piece by piece between its junctions, so that the regions on
-/// either side of an edge get the same curve for it.
+/// either side of an edge get the same curve for it. A piece that is the contour of a smooth area
+/// ([`subpixel::low_contrast`]) has no corners and is smoothed by [`CONTOUR_SIGMA`] (a closed one
+/// by at most an eighth of its smaller width or height, so that it keeps its size) and fitted to at
+/// least [`CONTOUR_TOL`].
 pub(crate) fn fit_loop(
     l: &Loop,
     w: usize,
     h: usize,
-    across: &dyn Fn(Crack) -> (f64, u32),
+    across: &dyn Fn(Crack) -> (f64, u32, [f64; 5]),
     junction_at: &dyn Fn(i32, i32) -> Option<Point>,
     style: &Style,
 ) -> Option<(SubPath, bool)> {
@@ -234,6 +329,21 @@ pub(crate) fn fit_loop(
             style.line_tol *= 1.8;
             style.circle_tol *= 1.8;
             style.sigma = 0.9;
+        }
+        if piece.contour {
+            style.sigma = CONTOUR_SIGMA;
+            if piece.closed {
+                // (The box is the same whichever way the loop runs.)
+                let (x0, x1, y0, y1) =
+                    piece.pts.iter().fold((f64::MAX, f64::MIN, f64::MAX, f64::MIN), |b, p| (b.0.min(p.x), b.1.max(p.x), b.2.min(p.y), b.3.max(p.y)));
+                // Smoothing a loop of radius r by s draws it in by about s²/2r: an eighth of its
+                // width keeps that to about 3%.
+                style.sigma = style.sigma.min((x1 - x0).min(y1 - y0) / 8.0);
+            }
+            style.contour = true;
+            style.corner_deg = f64::INFINITY;
+            style.restore = None;
+            style.tol = style.tol.max(CONTOUR_TOL);
         }
         if piece.closed {
             segs = fit_closed(&piece.pts, &style)?;

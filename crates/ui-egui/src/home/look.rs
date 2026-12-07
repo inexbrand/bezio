@@ -92,8 +92,12 @@ pub const DARK: Palette = Palette {
 };
 
 /// The palette for the UI's brightness.
-pub fn palette(ctx: &egui::Context) -> Palette {
-    if crate::theme::Tokens::get(ctx).dark { DARK } else { LIGHT }
+pub fn palette(ui: &Ui) -> Palette {
+    // The craft theme's background decides light or dark (egui's own `dark_mode` isn't set by it).
+    let env = craft::ui::runtime::env::Env::of(ui);
+    let [r, g, b, _] = env.tokens.tokens().color.surface.background.0;
+    let luma = 0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b);
+    if luma < 128.0 { DARK } else { LIGHT }
 }
 
 /// Avatar colours, by [`vectorcraft_cloud::account::Person::color`].

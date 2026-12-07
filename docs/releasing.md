@@ -36,6 +36,12 @@ Pages › Source* to *GitHub Actions*) to also publish the web build on GitHub P
 3. **Check the draft.** Download an installer or two and read the job summaries.
 4. **Publish** the draft in the GitHub UI.
 
+Flatpak permission repairs need one update through the existing host-side installation method.
+After that update, Help > Check for Updates can inspect and update standalone bundles.
+Repository-managed installations continue to use their package manager; launcher-pinned
+versions keep their selected version. Both Flatpak manifests must grant network access,
+the host Flatpak interface, and read-only access to the shared version choices.
+
 ## What gets built
 
 | Platform | Artifacts |
@@ -113,17 +119,21 @@ to the target triple, so host build scripts aren't affected.
   settings. If that folder isn't writable the app logs a warning and uses `%APPDATA%`. Deleting
   `portable.txt` returns settings to the user profile (the `BezioData` folder is left as it
   is). The MSI has no marker. `VECTORCRAFT_CONFIG_DIR` still wins, `VECTORCRAFT_NO_PREFS` never
-  looks for the marker, and a portable copy skips the one-time read of the old VectorCraft and DrawCraft settings.
+  looks for the marker, and a portable copy skips the one-time read of the old Bezio and DrawCraft settings.
   The logic is in `apps/vectorcraft/src/profile.rs`. On the other platforms the marker goes where
   the user sees the app, never inside it: on macOS next to `Bezio.app` (nothing is written
   inside the signed bundle), for an AppImage next to the `.AppImage` file (`$APPIMAGE`; the mounted
   executable's own folder is read-only). Flatpak isn't supported: `/app` is read-only and the
   sandbox has no folder "beside the app", so a Flatpak install always uses its own config folder.
-- `bezio.wxs` (WiX) is a per-machine install into Program Files with a Start Menu shortcut
+- `bezio.wxs` (WiX) is a dual-scope package (per-user by default into
+  `%LOCALAPPDATA%\Programs\inexbrand\Bezio`, per-machine into `Program Files\inexbrand\Bezio` (`Program Files (x86)` for the 32-bit build),
+  see `packaging/windows/INSTALLATION.md`) with a Start Menu shortcut
   and an App Paths entry (Win+R `bezio`). Same-version upgrades are allowed, so release
   candidates replace each other.
-- Double-clicking the MSI opens a setup wizard (WixUI_InstallDir without the licence page):
-  Welcome, install folder (remembered for upgrades in `HKLM\Software\Bezio\InstallDir`),
+- Double-clicking the MSI opens a setup wizard (WixUI_InstallDir without the licence page; the scope page appears only for a new full-UI install, not for
+  maintenance, uninstall or reduced and silent runs):
+  a scope page ("Only for me" or "Everyone on this computer"), Welcome, install folder (remembered for
+  upgrades in `HKLM` or `HKCU\Software\Bezio\InstallDir` according to scope),
   Shortcuts (a ticked "Create a desktop shortcut" box), Ready, a progress page, and a Finish page
   that says where to find the app, with a ticked "Launch Bezio" box. The pages name the full
   version (`bezio.en-us.wxl`). `package.ps1` draws the wizard's banner and side bitmaps from
@@ -149,6 +159,13 @@ to the target triple, so host build scripts aren't affected.
 `.deb` and an `.rpm` (with [nfpm](https://nfpm.goreleaser.com), from `nfpm.yaml`) and a plain
 `.tar.gz` tree (`bin/`, `share/`). The packages install both programs, the desktop entry, the
 AppStream metainfo, the MIME type for Bezio documents, the icons and the licence files.
+
+**Document types.** The desktop entry's `MimeType` lists every format File › Open reads but PSD,
+PSB, `.ps` PostScript, Targa, PCX, Pixar, JPEG 2000, HEIC/HEIF and HP-GL, so file managers list Bezio under Open With for them.
+`com.inexbrand.bezio.mime.xml` declares the types that shared-mime-info lacks: Bezio
+documents and templates, `.ait` templates and Affinity files (`application/x-affinity`). An `.af`
+file gets the Affinity type by its content, and `.afdesign` and `.afpub` files by their extension.
+A test keeps both files in step with the engine's `OPEN_EXTS`.
 
 The jobs run on `ubuntu-22.04`, the oldest GitHub-hosted image, so the binaries only need
 glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+, Fedora 36+ and RHEL 10. Moving the job to a newer
@@ -195,8 +212,8 @@ keeps the runtime and sandbox permissions of the two manifests identical.
 
 ### FreeBSD
 
-GitHub has no FreeBSD runners, so the job builds in a FreeBSD 14.3 VM on `ubuntu-latest` (the same
-image as `.github/workflows/freebsd.yml`). `packaging/freebsd/package.sh` writes a
+The shared release workflow builds in a FreeBSD 15.1 VM on `ubuntu-latest`.
+Prebuilt archives target FreeBSD 15.1 or newer, not FreeBSD 14.x. `packaging/freebsd/package.sh` writes a
 `/usr/local`-style tree; users install it with
 `tar -xzf bezio-*-freebsd-x86_64.tar.gz --strip-components 1 -C /usr/local`.
 
@@ -212,6 +229,13 @@ files for common hosts.
 The packaging scripts read these when they are set (as repository or environment secrets passed to
 the signing steps). Every secret is optional: a missing one produces unsigned artifacts and a
 warning, never a failed build.
+
+The supervised nightly signer does not sign from `release`: it runs on `refs/heads/nightly-signer`,
+which only ever fast-forwards to reviewed main commits, and the `release` environment must admit
+`nightly-signer` alongside `release` before the first dispatch. Everything that can reach it is the
+trust closure: all of `.github/` and `packaging/`, including `packaging/env.sh`, which
+`packaging/macos/import-cert.sh` sources with the Apple keys. Stable releases still come only from
+`refs/heads/release`.
 
 | Secret | Used for |
 |---|---|

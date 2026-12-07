@@ -3,13 +3,13 @@ name = "vectorcraft-pathops"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "VectorCraft path operations: booleans (Pathfinder), shape builder regions, offset, outline stroke, simplify"
+description = "Bezio path operations: booleans (Pathfinder), shape builder regions, offset, outline stroke, simplify"
 
 [lints]
 workspace = true
 
 [dependencies]
-vectorcraft-geom = { workspace = true }
+craft-geom = { workspace = true }
 kurbo = { workspace = true }
 thiserror = { workspace = true }
 linesweeper = { workspace = true }

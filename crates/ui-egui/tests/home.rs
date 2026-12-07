@@ -111,11 +111,10 @@ fn frame(app: &mut VectorcraftApp, w: f32, h: f32, dark: bool) -> Vec<String> {
         }
     }
     let ctx = egui::Context::default();
-    vectorcraft_ui_egui::theme::install_fonts(&ctx);
-    vectorcraft_ui_egui::theme::apply(
-        &ctx,
-        if dark { vectorcraft_ui_egui::theme::Brightness::Dark } else { vectorcraft_ui_egui::theme::Brightness::Light },
-    );
+    let _ = vectorcraft_ui_egui::ui_fonts().install(&ctx);
+    // egui's own widgets follow the visuals; Home's palette follows the craft theme (`home::look::palette`),
+    // here the runtime's fallback, as no root theme is installed.
+    ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
     let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h))), ..Default::default() };
     let mut out = ctx.run_ui(raw, |ui| vectorcraft_ui_egui::canvas::show(app, ui));
     out.textures_delta.clear();

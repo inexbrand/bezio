@@ -1,0 +1,117 @@
+name: CI
+
+# Quality gates for every push to main and every pull request: `cargo xtask ci`, split into jobs
+# that run side by side. `checks` runs the steps other than the tests (fmt, clippy, pdf-deps,
+# assets, brands, grant-sites, test-lint, ui-commands, layers, wasm, i18n report), then the
+# doctests and the tests built without the bundled fonts (`ci after-archive`). `tests` runs the
+# workspace tests in the shards xtask/src/shards.rs defines (`ci shard`, GATE_SHARD of
+# GATE_SHARDS): shards 1 and 2 each run half of vectorcraft-ui-egui's tests, shards 3 to 5 the
+# tests of their own crates. Every night a run on main checks the same with a cold cache.
+#
+# Fonts: CI uses only the fonts in the repository (the optional CRAFT_FONTS_DIR build option is
+# not set), so tests of the extra fonts' glyphs skip.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "37 3 * * *"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a PR branch cancels its older run; every push to main runs to the end.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Test binaries carry no debug info and no symbols, and the workspace crates build without line
+  # tables: linking ~100 test binaries with line tables ran the hosted runner out of resources
+  # ("received a shutdown signal", exit 143). Panics still name file and line; local builds keep
+  # Cargo.toml's line tables.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_PROFILE_TEST_STRIP: symbols
+  # Must equal the number of shards in xtask/src/shards.rs (and the matrix below).
+  GATE_SHARDS: "5"
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the system libraries
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libxkbcommon-dev libwayland-dev \
+            libx11-dev libxcb1-dev libxcursor-dev libxrandr-dev libxi-dev libfontconfig1-dev \
+            libfreetype-dev mesa-vulkan-drivers libgl1-mesa-dev
+      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: ci-checks
+          save-if: ${{ github.event_name != 'pull_request' }}
+      # The gate's settings, which `cargo xtask` checks against this file (xtask/src/main.rs and
+      # xtask/src/shards.rs): the commands of the checks job and each test shard's crates, as
+      # xtask/src/shards.rs › GROUPS names them. The step only records them.
+      - name: Gate settings
+        env:
+          lint-command: cargo xtask ci checks
+          after-archive-command: cargo xtask ci after-archive
+          shard-members: |
+            vectorcraft-ui-egui
+            vectorcraft-ui-egui
+            vectorcraft-engine
+            vectorcraft vectorcraft-web vectorcraft-cli vectorcraft-mcp xtask vectorcraft-eps vectorcraft-render vectorcraft-three-d
+            (rest)
+        run: echo "GATE_SHARDS=$GATE_SHARDS"
+      - name: Checks (cargo xtask ci checks)
+        run: cargo xtask ci checks
+      - name: Doctests and the tests without the bundled fonts (cargo xtask ci after-archive)
+        run: cargo xtask ci after-archive
+
+  tests:
+    name: tests (shard ${{ matrix.shard }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    env:
+      GATE_SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the system libraries
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libxkbcommon-dev libwayland-dev \
+            libx11-dev libxcb1-dev libxcursor-dev libxrandr-dev libxi-dev libfontconfig1-dev \
+            libfreetype-dev mesa-vulkan-drivers libgl1-mesa-dev
+      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: ci-tests-${{ matrix.shard }}
+          save-if: ${{ github.event_name != 'pull_request' }}
+      # A shard that runs part of a crate's tests needs cargo-nextest (the prebuilt binary from
+      # nexte.st, its documented install for CI).
+      - name: Install cargo-nextest
+        run: |
+          set -euo pipefail
+          curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
+          cargo nextest --version
+      - name: Tests (cargo xtask ci shard)
+        run: cargo xtask ci shard

@@ -1,6 +1,6 @@
 //! The cloud tools against a scripted HTTP server on a loopback port: what they send (session
 //! header, paths, bodies) and how they read answers and refusals. The real server is exercised end
-//! to end in `apps/vectorcraft-cli/tests/cloud_mcp.rs`.
+//! to end in `apps/vectorcraft-cli/tests/it/cloud_mcp.rs`.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -206,7 +206,7 @@ fn open_then_save_sends_a_new_version_and_a_stale_save_explains_itself() {
     // A document to download: what the headless session serializes.
     let mut src = Headless::with_document();
     src.call("engine.execute", json!({"command": "shape.rectangle", "params": {"x": 10, "y": 10, "width": 50, "height": 30}})).unwrap();
-    let doc = src.call("engine.execute", json!({"command": "document.serialize", "params": {"format": "vectorcraft"}})).unwrap();
+    let doc = src.call("engine.execute", json!({"command": "document.serialize", "params": {"format": "bezio"}})).unwrap();
     let bytes = vectorcraft_format::base64_decode(doc["dataBase64"].as_str().unwrap()).unwrap();
     let mut download = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nX-File-Meta: {}\r\nContent-Length: {}\r\n\r\n",

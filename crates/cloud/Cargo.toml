@@ -3,7 +3,7 @@ name = "vectorcraft-cloud"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "VectorCraft cloud files: the HTTP protocol shared by vectorcraft-server and the apps (file metadata, share links, access levels)"
+description = "Bezio cloud files: the HTTP protocol shared by bezio-server and the apps (file metadata, share links, access levels)"
 
 [lints]
 workspace = true

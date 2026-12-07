@@ -602,6 +602,8 @@ mod tests {
             ..Default::default()
         };
         let mut app = VectorcraftApp::new(vectorcraft_engine::Session::new(), services);
+        // The window's dialog host, as the first frame gives it (the conflict question opens there).
+        app.ui_ctx = Some(crate::testing::ui_context());
         poll(&mut app);
         (app, sent, kept)
     }
@@ -644,8 +646,13 @@ mod tests {
         let body = serde_json::to_vec(&ApiError { error: "stale".into(), version: Some(2) }).unwrap();
         answer(&mut app, HttpReply { tag: put.tag, status: 409, body, ..Default::default() });
         assert!(app.session.active().unwrap().is_dirty());
-        assert_eq!(app.ui.dialog.as_ref().map(|d| d.kind.as_str()), Some(confirm::KIND));
-        crate::dialogs::confirm(&mut app).unwrap();
+        let (_, _, command) = confirm::open_question(&app).expect("the user is asked");
+        assert_eq!(command, "cloud.save");
+        let ctx = app.ui_ctx.clone().unwrap_or_default();
+        let dialogs = app.dialogs().unwrap();
+        let id = dialogs.with(|host| host.open_dialogs()).last().map(|d| d.id).unwrap();
+        dialogs.with(|host| host.confirm_by_id(&ctx, id));
+        crate::dialogs::host::pump(&mut app, &ctx);
         let forced = sent.lock().unwrap().pop().unwrap();
         assert!(!forced.headers.iter().any(|(k, _)| k == BASE_VERSION_HEADER));
         let body = serde_json::to_vec(&meta(3, Access::Owner)).unwrap();
