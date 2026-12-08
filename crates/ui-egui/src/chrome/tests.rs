@@ -467,7 +467,7 @@ fn the_app_bar_gives_up_its_right_hand_controls_in_order() {
         let on: Vec<bool> = shown.iter().map(Option::is_some).collect();
         assert_eq!(on.len(), controls.len());
         assert!(width < 1600.0 || on.iter().all(|o| *o), "a wide bar shows every control: {on:?}");
-        assert!(on.windows(2).all(|w| !w[0] || w[1]), "{width}: a control outlasted one the bar gives up after it: {on:?}");
+        assert!(on.windows(2).all(|w| !w[0] || w[1]), "{width}: a control outlasted one the bar gives up after it: {on:?}"); // test-lint: allow all-unguarded on.len() is asserted above, so windows(2) has one pair
         if let Some(before) = &before {
             assert!(on.iter().zip(before).all(|(now, was)| !now || *was), "{width}: a control came back as the window narrowed: {on:?}");
         }
