@@ -20,6 +20,8 @@
 //!
 //! Errors answer with a status code and an [`ApiError`] body.
 
+#![doc(test(attr(deny(unsafe_code))))]
+
 use serde::{Deserialize, Serialize};
 
 /// Path prefix of every API request.
