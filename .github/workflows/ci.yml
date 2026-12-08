@@ -75,6 +75,14 @@ jobs:
             vectorcraft vectorcraft-web vectorcraft-cli vectorcraft-mcp xtask vectorcraft-eps vectorcraft-render vectorcraft-three-d
             (rest)
         run: echo "GATE_SHARDS=$GATE_SHARDS"
+      # One-time, for the pull request that syncs upstream VectorCraft: test-lint judges only
+      # Bezio's lines over the upstream tree (refs/sync-base/0.25.3), not all of upstream's code.
+      # Remove this step once that pull request is merged.
+      - name: Upstream sync lint base
+        if: github.head_ref == 'upstream-sync'
+        run: |
+          git fetch --no-tags --depth=1 origin refs/sync-base/0.25.3:refs/sync-base/0.25.3
+          echo "TEST_LINT_BASE=refs/sync-base/0.25.3" >> "$GITHUB_ENV"
       - name: Checks (cargo xtask ci checks)
         run: cargo xtask ci checks
       - name: Doctests and the tests without the bundled fonts (cargo xtask ci after-archive)
