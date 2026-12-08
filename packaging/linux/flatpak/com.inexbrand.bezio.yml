@@ -17,6 +17,8 @@ sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
 command: bezio
 finish-args:
+  # The updater inspects and updates this installation via flatpak-spawn --host.
+  - --talk-name=org.freedesktop.Flatpak
   # Keep identical to com.inexbrand.bezio.bundle.yml (the release bundle); comments there.
   - --share=ipc
   - --socket=wayland

@@ -97,7 +97,7 @@ pub(crate) fn canvas_id(win: Win) -> egui::Id {
 }
 
 /// Paint the current window's document canvas, or the Home screen, or an empty window.
-pub(crate) fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
+pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
     // A press in the frame that ends a stale pick is the pick's, not the restored tool's, whichever of the frame's
     // passes the tool host gives it in.
     let ended = crate::panels::image_trace::refresh_ignore_sampler(app);
