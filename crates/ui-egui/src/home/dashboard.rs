@@ -233,7 +233,7 @@ fn account_row(app: &mut VectorcraftApp, ui: &mut Ui, p: &Palette, narrow: bool)
 fn search(app: &mut VectorcraftApp, ui: &mut Ui, p: &Palette) {
     let w = ui.available_width();
     let (r, _) = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover());
-    let id = egui::Id::new("home-search");
+    let id = egui::Id::unique("home-search");
     let focused = ui.ctx().memory(|m| m.has_focus(id));
     ui.painter().add(look::shadow_xs(p).as_shape(r, CornerRadius::same(6)));
     ui.painter().rect(r, CornerRadius::same(6), p.card, Stroke::new(1.0, p.input), StrokeKind::Inside);
@@ -257,7 +257,7 @@ fn search(app: &mut VectorcraftApp, ui: &mut Ui, p: &Palette) {
         .hint_text(egui::RichText::new(tl!("Search")).color(p.text2))
         .text_color(p.text)
         .font(look::regular(13.0))
-        .vertical_align(egui::Align::Center)
+        .align(egui::Align2::LEFT_CENTER)
         .margin(egui::Margin::ZERO);
     if ui.put(tr, edit).changed() {
         run(app, "home.search", json!({ "query": q }));
@@ -322,7 +322,7 @@ fn group(ui: &mut Ui, p: &Palette, label: &str, narrow: bool, plus: Option<&str>
     let mut plus_clicked = false;
     if let Some(tip) = plus {
         let pr = Rect::from_center_size(pos2(r.right() - 14.0, r.center().y), vec2(22.0, 22.0));
-        let pb = ui.interact(pr, ui.id().with(("home-group-plus", label)), Sense::click()).on_hover_text(tip);
+        let pb = ui.interact(pr, ui.scope_id().with(("home-group-plus", label)), Sense::click()).on_hover_text(tip);
         if pb.hovered() {
             ui.painter().rect_filled(pr, CornerRadius::same(6), p.muted);
         }
@@ -641,7 +641,7 @@ fn layout_toggle(app: &mut VectorcraftApp, ui: &mut Ui, p: &Palette) {
     ui.painter().rect(r, CornerRadius::same(6), p.card, Stroke::new(1.0, p.input), StrokeKind::Inside);
     for (i, (icon_name, list, tip)) in [("grid", false, tl!("Grid")), ("list", true, tl!("List"))].into_iter().enumerate() {
         let br = Rect::from_min_size(pos2(r.left() + 3.0 + 29.0 * i as f32, r.top() + 3.0), vec2(29.0, 26.0));
-        let resp = ui.interact(br, ui.id().with(("home-layout", i)), Sense::click()).on_hover_text(tip);
+        let resp = ui.interact(br, ui.scope_id().with(("home-layout", i)), Sense::click()).on_hover_text(tip);
         let on = app.home.as_list == list;
         if on || resp.hovered() {
             ui.painter().rect_filled(br, CornerRadius::same(4), p.muted);
@@ -795,7 +795,7 @@ fn file_card(app: &mut VectorcraftApp, ui: &mut Ui, p: &Palette, f: &FileEntry, 
     let (r, resp) = ui.allocate_exact_size(vec2(w, thumb_h + 56.0), Sense::click());
     let tr = Rect::from_min_size(r.min, vec2(w, thumb_h));
     let more_r = Rect::from_min_size(pos2(tr.right() - 36.0, tr.top() + 8.0), vec2(28.0, 28.0));
-    let more = ui.interact(more_r, ui.id().with(("home-more", &f.meta.id)), Sense::click());
+    let more = ui.interact(more_r, ui.scope_id().with(("home-more", &f.meta.id)), Sense::click());
     let hovered = resp.hovered() || more.hovered();
     thumb(app, ui, p, f, tr, 10, hovered);
     // Pills over the thumbnail: people editing now, published.
@@ -882,8 +882,8 @@ fn table(app: &mut VectorcraftApp, ui: &mut Ui, p: &Palette, files: &[FileEntry]
         let top = head.bottom() + i as f32 * row_h;
         let rr = Rect::from_min_size(pos2(r.left(), top), vec2(w, row_h));
         let more_r = Rect::from_center_size(pos2(r.right() - actions / 2.0, rr.center().y), vec2(28.0, 28.0));
-        let more = ui.interact(more_r, ui.id().with(("home-more-row", &f.meta.id)), Sense::click());
-        let resp = ui.interact(rr, ui.id().with(("home-row", &f.meta.id)), Sense::click());
+        let more = ui.interact(more_r, ui.scope_id().with(("home-more-row", &f.meta.id)), Sense::click());
+        let resp = ui.interact(rr, ui.scope_id().with(("home-row", &f.meta.id)), Sense::click());
         if resp.hovered() || more.hovered() {
             ui.painter().rect_filled(rr.shrink2(vec2(0.0, 0.5)), CornerRadius::ZERO, look::mix(p.card, p.muted, 0.6));
         }
@@ -1074,7 +1074,7 @@ fn rename_window(app: &mut VectorcraftApp, ctx: &egui::Context, p: &Palette) {
         .corner_radius(CornerRadius::same(12))
         .inner_margin(egui::Margin::same(24))
         .shadow(egui::epaint::Shadow { offset: [0, 4], blur: 12, spread: 0, color: p.shadow });
-    egui::Modal::new(egui::Id::new("home-rename")).frame(frame).show(ctx, |ui| {
+    egui::Modal::new(egui::Id::unique("home-rename")).frame(frame).show(ctx, |ui| {
         let w = 360.0;
         ui.set_width(w);
         ui.label(egui::RichText::new(tl!("Rename")).font(look::semibold(16.0)).color(p.text));

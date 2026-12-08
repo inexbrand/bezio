@@ -616,7 +616,7 @@ pub fn canvas(app: &mut VectorcraftApp, ui: &mut egui::Ui, painter: &egui::Paint
     let mut text = app.live.chat.clone().unwrap_or_default();
     let mut done = false;
     let mut close = false;
-    egui::Area::new(egui::Id::new("live-chat")).fixed_pos(at + vec2(14.0, 16.0)).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
+    egui::Area::new(egui::Id::unique("live-chat")).fixed_pos(at + vec2(14.0, 16.0)).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
         egui::Frame::new().fill(color).corner_radius(CornerRadius::same(12)).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
             ui.visuals_mut().override_text_color = Some(Color32::WHITE);
             ui.visuals_mut().extreme_bg_color = Color32::TRANSPARENT;
@@ -708,12 +708,13 @@ pub fn avatars(app: &mut VectorcraftApp, ui: &mut egui::Ui) {
 fn name_dialog(app: &mut VectorcraftApp, ctx: &egui::Context) {
     let Some(mut text) = app.live.asking.clone() else { return };
     // After a dialog that is open (Share): a modal under it would take its clicks.
-    if app.ui.dialog.is_some() {
+    let host_modal = app.dialogs().is_some_and(|d| d.with(|h| h.shows_modal()));
+    if host_modal || crate::dialogs::cloud_share::is_open(ctx) || crate::dialogs::cloud_files::is_open(ctx) {
         return;
     }
     let mut chosen = None;
     let can_cancel = !app.live.name.is_empty();
-    let modal = egui::Modal::new(egui::Id::new("live-name")).show(ctx, |ui| {
+    let modal = egui::Modal::new(egui::Id::unique("live-name")).show(ctx, |ui| {
         ui.set_width(300.0);
         ui.heading(tl!("What's your name?"));
         ui.label(tl!("Others see it next to your cursor"));

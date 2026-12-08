@@ -178,6 +178,7 @@ Generated-in-code art is original and has no file to list. This covers the defau
 | `assets/icons/dc-anchor-smooth.svg` | Bezio contributors | Original work, drawn for Bezio | MIT OR Apache-2.0 |  |
 | `assets/icons/dc-appearance.svg` | Bezio contributors | Original work, drawn for Bezio | MIT OR Apache-2.0 |  |
 | `assets/icons/dc-arc.svg` | Bezio contributors | Original work, drawn for Bezio | MIT OR Apache-2.0 |  |
+| `assets/icons/dc-arrow-fill.svg` | VectorCraft contributors | Original work, drawn for VectorCraft | MIT OR Apache-2.0 | The Selection and Direct Selection arrows' fill, painted black or white under their outline |
 | `assets/icons/dc-arrow-down.svg` | Bezio contributors | Original work, drawn for Bezio | MIT OR Apache-2.0 |  |
 | `assets/icons/dc-arrow-extend.svg` | Bezio contributors | Original work, drawn for Bezio | MIT OR Apache-2.0 |  |
 | `assets/icons/dc-arrow-tip.svg` | Bezio contributors | Original work, drawn for Bezio | MIT OR Apache-2.0 |  |

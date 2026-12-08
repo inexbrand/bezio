@@ -27,7 +27,12 @@ struct Fields {
 
 /// Where [`Fields`] live in the context's memory while the window is open.
 fn state_id() -> egui::Id {
-    egui::Id::new(("bezio-dialog", KIND))
+    egui::Id::unique(("bezio-dialog", KIND))
+}
+
+/// Whether the window is open.
+pub(crate) fn is_open(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<Fields>(state_id()).is_some())
 }
 
 /// Open Cloud Files and ask the server what changed since.

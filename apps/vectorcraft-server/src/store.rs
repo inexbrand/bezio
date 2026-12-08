@@ -711,6 +711,64 @@ mod tests {
         let _ = fs::remove_dir_all(dir);
     }
 
+    fn names(v: Vec<FileEntry>) -> Vec<String> {
+        v.into_iter().map(|e| e.meta.name).collect()
+    }
+
+    fn me(sess: &vectorcraft_cloud::account::Session) -> Who {
+        Who { token: String::new(), user: Some(sess.user.id.clone()) }
+    }
+
+    /// The workspace [`a_signed_in_workspace_lists_recents_drafts_projects_shared_trash_and_community`] builds.
+    struct Workspace<'a> {
+        s: &'a Store,
+        daler: &'a vectorcraft_cloud::account::Session,
+        aziz: &'a vectorcraft_cloud::account::Session,
+        stranger: &'a vectorcraft_cloud::account::Session,
+        team: &'a str,
+        shared: &'a str,
+        draft: &'a Uploaded,
+        poster: &'a Uploaded,
+        secret: &'a Uploaded,
+    }
+
+    /// Trash and restore, publishing to the community, moving a draft, thumbnails, and claiming an
+    /// anonymous upload, in that workspace.
+    fn trash_publish_move_and_claim(w: &Workspace) {
+        // Trash, restore, purge.
+        assert!(matches!(w.s.trash(&w.draft.meta.id, &me(w.aziz), true), Err(StoreError::Forbidden(_))));
+        w.s.trash(&w.draft.meta.id, &me(w.daler), true).unwrap();
+        assert_eq!(names(w.s.list(&w.daler.user.id, &View::Trash, "").unwrap()), ["Draft"]);
+        assert!(names(w.s.list(&w.daler.user.id, &View::Drafts, "").unwrap()).is_empty());
+        w.s.trash(&w.draft.meta.id, &me(w.daler), false).unwrap();
+        assert_eq!(names(w.s.list(&w.daler.user.id, &View::Drafts, "").unwrap()), ["Draft"]);
+
+        // Community: anyone may view a published file.
+        assert_eq!(w.s.meta_who(&w.secret.meta.id, &me(w.stranger)), Err(StoreError::NotFound));
+        w.s.publish(&w.secret.meta.id, &me(w.daler), true).unwrap();
+        assert_eq!(names(w.s.community("", None).unwrap()), ["Secret"]);
+        assert_eq!(w.s.meta_who(&w.secret.meta.id, &me(w.stranger)).unwrap().access, Access::View);
+        assert_eq!(w.s.meta_who(&w.secret.meta.id, &Who::default()).unwrap().access, Access::View);
+
+        // Move a draft into a project; counts follow.
+        w.s.move_to(&w.draft.meta.id, &me(w.daler), Some(w.shared)).unwrap();
+        assert_eq!(w.s.project_counts(&[w.team.to_owned()]).get(w.shared), Some(&2));
+        assert!(names(w.s.list(&w.daler.user.id, &View::Drafts, "").unwrap()).is_empty());
+
+        // Thumbnails: PNG only, editors only.
+        let png: &[u8] = &[0x89, b'P', b'N', b'G', 13, 10, 26, 10, 1, 2, 3];
+        assert!(matches!(w.s.put_thumb(&w.poster.meta.id, &me(w.aziz), png), Err(StoreError::Forbidden(_))));
+        assert!(matches!(w.s.put_thumb(&w.poster.meta.id, &me(w.daler), b"GIF89a"), Err(StoreError::Invalid(_))));
+        w.s.put_thumb(&w.poster.meta.id, &me(w.daler), png).unwrap();
+        assert_eq!(w.s.thumb(&w.poster.meta.id, &me(w.aziz)).unwrap(), png.to_vec());
+        assert!(w.s.list(&w.aziz.user.id, &View::Shared, "post").unwrap()[0].thumb);
+
+        // An anonymous upload opened with its owner token while signed in becomes the person's.
+        let anon = w.s.upload("Old", b"o").unwrap();
+        w.s.read_who(&anon.meta.id, &Who { token: anon.token.clone(), user: Some(w.aziz.user.id.clone()) }).unwrap();
+        assert_eq!(names(w.s.list(&w.aziz.user.id, &View::Drafts, "").unwrap()), ["Old"]);
+    }
+
     #[test]
     fn a_signed_in_workspace_lists_recents_drafts_projects_shared_trash_and_community() {
         use vectorcraft_cloud::account::{CreateProject, CreateTeam, Invite, SignUp};
@@ -718,7 +776,6 @@ mod tests {
         let su = |n: &str, e: &str| s.accounts.sign_up(&SignUp { name: n.into(), email: e.into(), password: "password1".into() }).unwrap();
         let daler = su("Daler", "daler@x.co");
         let aziz = su("Aziz", "aziz@x.co");
-        let me = |sess: &vectorcraft_cloud::account::Session| Who { token: String::new(), user: Some(sess.user.id.clone()) };
         let team = s
             .accounts
             .create_team(
@@ -743,7 +800,6 @@ mod tests {
         // A viewer can't add files to the team's projects.
         assert!(matches!(s.upload_as("x", b"x", Some(&aziz.user.id), Some(&shared.id)), Err(StoreError::Forbidden(_))));
 
-        let names = |v: Vec<FileEntry>| v.into_iter().map(|e| e.meta.name).collect::<Vec<_>>();
         let mut recent = names(s.list(&daler.user.id, &View::Recent, "").unwrap());
         recent.sort();
         assert_eq!(recent, ["Draft", "Poster", "Secret"]);
@@ -768,39 +824,18 @@ mod tests {
         assert_eq!(sh, ["Draft", "Poster"]);
         assert!(s.accounts.notifications(&daler.user.id).unwrap()[0].text.contains("Aziz opened"));
 
-        // Trash, restore, purge.
-        assert!(matches!(s.trash(&draft.meta.id, &me(&aziz), true), Err(StoreError::Forbidden(_))));
-        s.trash(&draft.meta.id, &me(&daler), true).unwrap();
-        assert_eq!(names(s.list(&daler.user.id, &View::Trash, "").unwrap()), ["Draft"]);
-        assert!(names(s.list(&daler.user.id, &View::Drafts, "").unwrap()).is_empty());
-        s.trash(&draft.meta.id, &me(&daler), false).unwrap();
-        assert_eq!(names(s.list(&daler.user.id, &View::Drafts, "").unwrap()), ["Draft"]);
-
-        // Community: anyone may view a published file.
         let stranger = su("S", "s@x.co");
-        assert_eq!(s.meta_who(&secret.meta.id, &me(&stranger)), Err(StoreError::NotFound));
-        s.publish(&secret.meta.id, &me(&daler), true).unwrap();
-        assert_eq!(names(s.community("", None).unwrap()), ["Secret"]);
-        assert_eq!(s.meta_who(&secret.meta.id, &me(&stranger)).unwrap().access, Access::View);
-        assert_eq!(s.meta_who(&secret.meta.id, &Who::default()).unwrap().access, Access::View);
-
-        // Move a draft into a project; counts follow.
-        s.move_to(&draft.meta.id, &me(&daler), Some(&shared.id)).unwrap();
-        assert_eq!(s.project_counts(std::slice::from_ref(&team.id)).get(&shared.id), Some(&2));
-        assert!(names(s.list(&daler.user.id, &View::Drafts, "").unwrap()).is_empty());
-
-        // Thumbnails: PNG only, editors only.
-        let png: &[u8] = &[0x89, b'P', b'N', b'G', 13, 10, 26, 10, 1, 2, 3];
-        assert!(matches!(s.put_thumb(&poster.meta.id, &me(&aziz), png), Err(StoreError::Forbidden(_))));
-        assert!(matches!(s.put_thumb(&poster.meta.id, &me(&daler), b"GIF89a"), Err(StoreError::Invalid(_))));
-        s.put_thumb(&poster.meta.id, &me(&daler), png).unwrap();
-        assert_eq!(s.thumb(&poster.meta.id, &me(&aziz)).unwrap(), png.to_vec());
-        assert!(s.list(&aziz.user.id, &View::Shared, "post").unwrap()[0].thumb);
-
-        // An anonymous upload opened with its owner token while signed in becomes the person's.
-        let anon = s.upload("Old", b"o").unwrap();
-        s.read_who(&anon.meta.id, &Who { token: anon.token.clone(), user: Some(aziz.user.id.clone()) }).unwrap();
-        assert_eq!(names(s.list(&aziz.user.id, &View::Drafts, "").unwrap()), ["Old"]);
+        trash_publish_move_and_claim(&Workspace {
+            s: &s,
+            daler: &daler,
+            aziz: &aziz,
+            stranger: &stranger,
+            team: &team.id,
+            shared: &shared.id,
+            draft: &draft,
+            poster: &poster,
+            secret: &secret,
+        });
         let _ = fs::remove_dir_all(dir);
     }
 }

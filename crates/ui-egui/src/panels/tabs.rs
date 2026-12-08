@@ -57,7 +57,7 @@ fn align_id(a: TabAlign) -> &'static str {
 }
 
 /// The panel body's margin and the ruler's own inset: the ruler's 0 is this far right of the panel.
-const RULER_LEFT: f32 = crate::dock::PANEL_PAD + 4.0;
+const RULER_LEFT: f32 = 10.0 + 4.0;
 
 /// The largest stop position `text.tabs.set` takes, in points.
 const MAX_STOP: f64 = 100_000.0;
