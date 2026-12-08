@@ -51,16 +51,22 @@ def run_smoke(results):
                     time.sleep(1)
             channel.settimeout(30)
             with channel, channel.makefile("rwb") as stream:
-                def request(request_id, method, params):
+                def request(request_id, method, params, optional=False):
                     stream.write((json.dumps(dict(id=request_id, method=method, params=params)) + "\n").encode())
                     stream.flush()
                     response = json.loads(stream.readline())
                     (results / f"{method}.json").write_text(json.dumps(response, indent=2))
+                    # A release from before the method existed answers "unknown method"; an optional
+                    # request then counts as done. Any other refusal still fails.
+                    unknown = f"unknown method `{method}`"
+                    if optional and response.get("id") == request_id and response.get("error") == unknown:
+                        return {}
                     if response.get("id") != request_id or response.get("ok") is not True:
                         raise RuntimeError(f"GUI request failed: {method}")
                     return response.get("result") or {}
 
-                request(0, "auth", {"token": token})
+                # Releases from before the control channel took a token have no `auth` method.
+                request(0, "auth", {"token": token}, optional=True)
                 # The fixture opens off the UI thread: inspect until it is listed as an open document.
                 deadline = time.monotonic() + 90
                 request_id = 1

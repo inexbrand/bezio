@@ -98,6 +98,16 @@ class SmokeLifecycleTests(unittest.TestCase):
         self.assertFalse((self.results / "ui.inspect.json").exists())
         self.assert_cleaned_up()
 
+    def test_release_without_auth_method_is_still_inspected(self):
+        self.stream.readline.side_effect = [
+            b'{"id":0,"ok":false,"error":"unknown method `auth`"}\n',
+            self.inspection(1, ["original-smoke.svg"]),
+        ]
+        smoke.run_smoke(self.results)
+        requests = [json.loads(call.args[0]) for call in self.stream.write.call_args_list]
+        self.assertEqual([r["method"] for r in requests], ["auth", "ui.inspect"])
+        self.assert_cleaned_up()
+
     def test_response_for_another_request_is_rejected(self):
         self.stream.readline.side_effect = [b'{"id":0,"ok":true}\n', b'{"id":99,"ok":true}\n']
         with self.assertRaisesRegex(RuntimeError, "request failed: ui.inspect"):
