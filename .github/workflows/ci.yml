@@ -125,6 +125,6 @@ jobs:
       # Remove with the "Upstream sync lint base" step once it is merged.
       - name: Upstream sync runs every test
         if: github.head_ref == 'upstream-sync'
-        run: echo "NEXTEST_NO_FAIL_FAST=1" >> "$GITHUB_ENV"
+        run: echo "NEXTEST_PROFILE=sync" >> "$GITHUB_ENV"
       - name: Tests (cargo xtask ci shard)
         run: cargo xtask ci shard

@@ -360,7 +360,7 @@ fn a_saved_library_reopens_and_its_symbols_join_another_document_in_one_step() {
     run(&mut s, "edit.redo", json!({}));
     // Again: already there, so no step.
     let before = undo_len(&s);
-    let r = run(&mut s, "symbol.addFromLibrary", json!({"library": "user/Signs.vectorcraft", "names": ["Badge", "Star", "Badge"]}));
+    let r = run(&mut s, "symbol.addFromLibrary", json!({"library": "user/Signs.bezio", "names": ["Badge", "Star", "Badge"]}));
     assert_eq!((strs(&r["names"]), strs(&r["existing"])), (vec!["Badge", "Star"], vec!["Badge", "Star"]));
     assert_eq!((undo_len(&s), symbols(&s).len()), (before, 2));
     assert_eq!(run(&mut s, "symbol.list", json!({}))["current"], "Badge");
