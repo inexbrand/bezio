@@ -280,15 +280,15 @@ fn saves_add_the_format_extension_to_a_bare_name() {
 fn the_file_type_picked_in_the_save_dialog_decides_the_format() {
     assert_saved(&[
         ("file.save", "/art/poster", Some("ai"), "/art/poster.ai"),
-        ("file.save", "/art/Untitled-1.vectorcraft", Some("ai"), "/art/Untitled-1.ai"),
+        ("file.save", "/art/Untitled-1.bezio", Some("ai"), "/art/Untitled-1.ai"),
         ("file.save", "/art/poster.SVG", Some("ai"), "/art/poster.SVG"),
         ("file.save", "/art/poster.foo", Some("ai"), "/art/poster.foo.ai"),
-        ("file.save", "/art/poster.ai", Some("vectorcraft"), "/art/poster.ai"),
+        ("file.save", "/art/poster.ai", Some("bezio"), "/art/poster.ai"),
         ("file.save", "/art/poster", Some("svg"), "/art/poster.svg"),
         // A dialog that doesn't say, as on Windows and macOS: the default format's extension.
         ("file.save", "/art/poster", None, "/art/poster.bezio"),
-        ("file.save", "/art/Untitled-1.VECTORCRAFT", Some("ai"), "/art/Untitled-1.ai"),
-        ("file.save", "/art/Untitled-1.VectorCraft", Some("svg"), "/art/Untitled-1.svg"),
+        ("file.save", "/art/Untitled-1.BEZIO", Some("ai"), "/art/Untitled-1.ai"),
+        ("file.save", "/art/Untitled-1.Bezio", Some("svg"), "/art/Untitled-1.svg"),
         ("file.saveAsTemplate", "/art/Untitled-1.VCTemplate", Some("ait"), "/art/Untitled-1.ait"),
     ]);
     // A document saved as .ai suggests `a.ai`.

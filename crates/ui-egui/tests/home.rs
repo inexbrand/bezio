@@ -149,8 +149,11 @@ fn signed_out_the_web_app_asks_to_sign_in_and_a_session_is_kept() {
     assert!(me_req.headers.contains(&(vectorcraft_cloud::account::SESSION_HEADER.into(), TOKEN.into())));
     answer(&mut app, &me_req, 200, &me());
     assert_eq!(app.home.current_team().map(|t| t.name.as_str()), Some("Inexbrand"));
-    let files = take(&sent, "/api/me/files?view=recent");
-    answer(&mut app, &files, 200, &vec![entry("Poster.vectorcraft", &"d".repeat(32))]);
+    // The recent files `me` asks for, then the listing the dashboard shows.
+    for _ in 0..2 {
+        let files = take(&sent, "/api/me/files?view=recent");
+        answer(&mut app, &files, 200, &vec![entry("Poster.bezio", &"d".repeat(32))]);
+    }
     assert_eq!(app.home.files.len(), 1);
     let texts = frame(&mut app, 1440.0, 900.0, false);
     assert!(texts.iter().any(|t| t == "Poster") && texts.iter().any(|t| t == "Start new"), "{texts:?}");
@@ -307,12 +310,13 @@ fn times_read_as_how_long_ago_and_passwords_get_a_strength() {
 #[test]
 fn the_logo_icons_and_illustrations_decode() {
     let ctx = egui::Context::default();
-    let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+    let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
         look::mark(ui, egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(32.0, 32.0)));
         for art in [look::Art::SignIn, look::Art::SignUp, look::Art::Team, look::Art::Project] {
             look::illustration(ui, art, egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(300.0, 400.0)), 20);
         }
     });
+    out.textures_delta.clear();
     let doc = vectorcraft_svg::import(include_str!("../../../assets/brand/bezio-mark.svg")).unwrap();
     assert!(!doc.artboards.is_empty());
     let png = look::document_png(&doc, 120).unwrap();

@@ -9086,7 +9086,7 @@ file-filter	Applications	Приложения
 	Bezio didn't quit normally last time. These documents had unsaved changes:	Bezio не се затвори нормално последния път. Тези документи съдържаха незапазени промени:
 	Bezio Help…	Помощ за Bezio…
 	Welcome to Bezio	Добре дошли във Bezio
-@msg	This shortcut file is in a form Bezio can't read.	 Този файл с преки пътища е във формат, който Bezio не може да прочете.
+@msg	This shortcut file is in a form Bezio can't read.	Този файл с преки пътища е във формат, който Bezio не може да прочете.
 @msg	can't save version {0}: Bezio writes versions {MIN_VERSION} to {VERSION}	версия {0} не може да бъде запазена: Bezio записва версии от {MIN_VERSION} до {VERSION}
 @msg	file version {0} is newer than this Bezio supports ({VERSION})	версия на файла {0} е по-нова от поддържаната от този Bezio ({VERSION})
 @msg	is not an image Bezio reads	не е изображение, което Bezio разчита

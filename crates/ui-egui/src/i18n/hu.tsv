@@ -11212,11 +11212,11 @@ file-filter	Applications	Alkalmazások
 	Your session has ended. Sign in again.	A munkamenet lejárt. Jelentkezzen be újra.
 	Your team	Az Ön csapata
 	just now	éppen most
-@plural	{n} min ago|{n} min ago	{n} perccel ezelőtt
-@plural	{n} hour ago|{n} hours ago	{n} órával ezelőtt
-@plural	{n} day ago|{n} days ago	{n} nappal ezelőtt
-@plural	{n} month ago|{n} months ago	{n} hónappal ezelőtt
-@plural	{n} year ago|{n} years ago	{n} évvel ezelőtt
+@plural	{n} min ago|{n} min ago	{n} perccel ezelőtt|{n} perccel ezelőtt
+@plural	{n} hour ago|{n} hours ago	{n} órával ezelőtt|{n} órával ezelőtt
+@plural	{n} day ago|{n} days ago	{n} nappal ezelőtt|{n} nappal ezelőtt
+@plural	{n} month ago|{n} months ago	{n} hónappal ezelőtt|{n} hónappal ezelőtt
+@plural	{n} year ago|{n} years ago	{n} évvel ezelőtt|{n} évvel ezelőtt
 	({n}) files shared with the team	({n}) fájl megosztva a csapattal
 	Active projects	Aktív projektek
 	Collapse sidebar	Oldalsáv összecsukása
@@ -11255,4 +11255,4 @@ file-filter	Applications	Alkalmazások
 	Show all	Összes megjelenítése
 	{n} editing	{n} szerkeszti
 	Arrange Home	Kezdőlap elrendezése
-@plural	Team · {n} member|Team · {n} members	Csapat · {n} tag
+@plural	Team · {n} member|Team · {n} members	Csapat · {n} tag|Csapat · {n} tag

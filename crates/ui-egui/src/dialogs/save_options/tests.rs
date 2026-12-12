@@ -280,7 +280,7 @@ fn save_a_copy_and_template_suggest_their_names() {
     let folder = Folder::adopt(vectorcraft_testkit::temp_dir("save-template-dialog"));
     app.session.prefs.templates_folder = folder.to_string_lossy().into_owned();
     save_as(&mut app, "file.saveCopy");
-    assert_eq!(picks.borrow()[0].file_name.as_deref(), Some("Untitled-1 copy.vectorcraft"));
+    assert_eq!(picks.borrow()[0].file_name.as_deref(), Some("Untitled-1 copy.bezio"));
     assert_eq!(open_dialogs(&mut app), 0, "the native format has no options");
     assert!(vectorcraft_format::sniff(&written.borrow()[0].1));
     assert!(vectorcraft_format::pdf_content(&written.borrow()[0].1).is_some());

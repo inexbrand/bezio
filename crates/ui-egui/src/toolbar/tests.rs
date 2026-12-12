@@ -441,6 +441,8 @@ fn row_sizes(rects: &[egui::Rect]) -> Vec<usize> {
 #[test]
 fn the_columns_command_toggles_or_sets_the_toolbar_columns() {
     let mut app = VectorcraftApp::new(Session::new(), Default::default());
+    // Bezio's workspace Home hides the panels; this test is about the window without it.
+    app.session.prefs.show_home_screen = false;
     let ctx = reader();
     // 700 pt: too short for the single column, which scrolls instead of turning into two. The buttons it shows whole.
     let laid_out = |app: &mut VectorcraftApp, t0: f64| {
@@ -497,6 +499,8 @@ fn window_float_tools_floats_and_puts_back_a_group() {
 fn a_strip_floated_before_a_view_is_laid_out_opens_beside_the_tools_rail() {
     for (case, document) in [("document just opened", true), ("no document", false)] {
         let mut app = VectorcraftApp::new(Session::new(), Default::default());
+        // Bezio's workspace Home hides the panels; this test is about the window without it.
+        app.session.prefs.show_home_screen = false;
         let ctx = crate::testing::ui_context();
         settled(&mut app, &ctx, 0.0, 900.0);
         if document {

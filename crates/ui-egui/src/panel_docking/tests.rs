@@ -1136,6 +1136,8 @@ fn the_docked_tools_card_keeps_its_rounded_top_corners() {
         for scaling in [1.0, 2.0] {
             let case = format!("{scheme} at {scaling}");
             let mut app = VectorcraftApp::new(Session::new(), Default::default());
+            // Bezio's workspace Home hides the panels; this test is about the window without it.
+            app.session.prefs.show_home_screen = false;
             app.session.prefs.ui_color_scheme = scheme.into();
             app.session.prefs.ui_scaling = scaling;
             Arc::make_mut(&mut app.ui.dock_workspace).replace(builtin_workspace(&[], 2));
@@ -1393,6 +1395,8 @@ fn a_tab_menus_stock_items_start_at_the_panel_items_check_column() {
     let (panel_item, stock) = (find(&shown, "New Layer…"), find(&shown, "Float"));
     assert!((panel_item.0 - stock.0).abs() < 0.5, "\"Float\" starts at {}, the panel's \"New Layer…\" at {}", stock.0, panel_item.0);
     // With no document the Layers menu has no rows of its own, so nothing is indented for them.
+    // Bezio's workspace Home hides the panels; this test is about the window without it.
+    h.app.session.prefs.show_home_screen = false;
     h.app.run("file.close", json!({})).unwrap();
     h.frame(vec![]);
     let shown = tab_menu_texts(&mut h, "layers");
