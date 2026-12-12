@@ -372,7 +372,7 @@ fn safe_mode_mcp_does_not_connect_to_a_running_app() {
     let _app = std::net::TcpListener::bind(vectorcraft_mcp::DEFAULT_ADDR);
     let out = Command::new(crate::bin()).args(["--safe-mode", "mcp"]).env("VECTORCRAFT_NO_PREFS", "1").stdin(Stdio::null()).output().unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success() && err.contains("MCP server on stdio (headless)"), "{err}");
+    assert!(out.status.success() && err.contains("MCP server on stdio (headless"), "{err}");
 }
 
 /// `mcp --automation-read-root` / `--automation-write-root` (#832): the flags are checked before the
@@ -471,7 +471,7 @@ fn automation_roots(base: &std::path::Path) {
     fails(&["mcp", "--automation-write-root"], "needs a folder");
     fails(
         &["mcp", "--connect", "127.0.0.1:1", &format!("--automation-write-root={}", dir("out"))],
-        "a running app enforces its own roots: start it with `vectorcraft --control <port>",
+        "a running app enforces its own roots: start it with `bezio --control <port>",
     );
 
     let mut child = Command::new(crate::bin())

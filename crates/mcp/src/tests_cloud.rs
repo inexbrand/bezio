@@ -118,7 +118,7 @@ fn arguments_are_checked_before_anything_is_sent() {
         ("trash_file", json!({"id": 7}), "missing string"),
         ("publish_file", json!({"id": ID}), "public"),
         ("publish_file", json!({"id": ID, "public": "yes"}), "true or false"),
-        ("create_team", json!({"name": "  "}), "empty"),
+        ("create_team", json!({"name": "  "}), "missing string argument `name`"),
         ("create_team", json!({"name": "T", "slug": "Not A Slug"}), "team address"),
         ("invite_member", json!({"team": TEAM_ID, "email": "a@b.co", "role": "owner"}), "editor or viewer"),
         ("list_files", json!({"view": "everything"}), "unknown view"),

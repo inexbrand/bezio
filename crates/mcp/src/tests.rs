@@ -286,7 +286,7 @@ fn tool_schemas_are_valid() {
     ] {
         assert!(names.contains(want), "missing tool {want}");
     }
-    assert_eq!(tools.len(), 34, "parity docs and #6460 expect 34 MCP tools (agent_folders: #10621)");
+    assert_eq!(tools.len(), 50, "34 upstream MCP tools (#6460, agent_folders: #10621) and Bezio's 16 cloud tools");
 }
 
 /// Headless `command_list` must expose engine commands that a stale release CLI used to omit (#6460).

@@ -2989,7 +2989,7 @@ fn a_point_change_before_a_failed_new_document_is_kept() {
     let dir = std::env::temp_dir().join(format!("vc-script-points-new-doc-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("Print.vectorcraft"), b"not a document").unwrap();
+    std::fs::write(dir.join("Print.bezio"), b"not a document").unwrap();
     let (mut s, a, _) = doc();
     s.attach_new_doc_profiles(dir.clone());
     let before = node(&s, a).path_data().unwrap().subpaths.clone();
