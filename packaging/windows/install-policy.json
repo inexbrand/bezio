@@ -1,0 +1,42 @@
+{
+  "id": "bezio",
+  "name": "Bezio",
+  "suiteFolder": "inexbrand",
+  "upgradeCode": "1711CC23-6C61-4C7D-B3F5-A12DA1184792",
+  "sources": [
+    "bezio.wxs"
+  ],
+  "icon": "assets/brand/bezio.ico",
+  "localization": [
+    "bezio.en-us.wxl"
+  ],
+  "extensions": [
+    "UI",
+    "Util"
+  ],
+  "payloads": [
+    "bezio-cli.exe",
+    "bezio.exe"
+  ],
+  "registry": [
+    [
+      "-1",
+      "Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\bezio.exe",
+      "",
+      "[#BezioExe]"
+    ],
+    [
+      "-1",
+      "Software\\Bezio",
+      "InstallDir",
+      "[INSTALLFOLDER]"
+    ],
+    [
+      "-1",
+      "Software\\Bezio",
+      "DesktopShortcut",
+      "#1"
+    ]
+  ],
+  "mode": "dualScope"
+}

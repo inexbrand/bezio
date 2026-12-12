@@ -1,12 +1,40 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Bezio's own document format. .bezio is what it saves; .vectorcraft and .drawcraft are the older
-     names of the same format, which it still opens. -->
+<!-- This package declares the types shared-mime-info lacks for the formats in the desktop entry's
+     MimeType line. The desktop entry lists these types with the shared ones; a test in
+     apps/vectorcraft checks both files. Bezio's own document format: .bezio is what it saves;
+     .vectorcraft and .drawcraft are the older names of the same format, which it still opens. -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-bezio">
     <comment>Bezio document</comment>
-    <generic-icon name="image-x-generic"/>
+    <comment xml:lang="ru">Документ Bezio</comment>
+    <icon name="com.inexbrand.bezio"/>
     <glob pattern="*.bezio"/>
     <glob pattern="*.vectorcraft"/>
     <glob pattern="*.drawcraft"/>
+  </mime-type>
+  <mime-type type="application/x-bezio-template">
+    <comment>Bezio template</comment>
+    <comment xml:lang="ru">Шаблон Bezio</comment>
+    <sub-class-of type="application/x-bezio"/>
+    <glob pattern="*.vctemplate"/>
+  </mime-type>
+  <mime-type type="application/x-ai-template">
+    <comment>PDF-compatible .ait template</comment>
+    <comment xml:lang="ru">Шаблон .ait, совместимый с PDF</comment>
+    <sub-class-of type="application/pdf"/>
+    <glob pattern="*.ait"/>
+  </mime-type>
+  <!-- An .af file gets this type only when it starts with the Affinity container signature and
+       the document kind. -->
+  <mime-type type="application/x-affinity">
+    <comment>Affinity document</comment>
+    <comment xml:lang="ru">Документ Affinity</comment>
+    <glob pattern="*.afdesign"/>
+    <glob pattern="*.afpub"/>
+    <magic>
+      <match type="string" offset="0" value="\x00\xff\x4b\x41">
+        <match type="string" offset="8" value="nsrP"/>
+      </match>
+    </magic>
   </mime-type>
 </mime-info>

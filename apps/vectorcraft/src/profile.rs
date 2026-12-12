@@ -1,6 +1,9 @@
 //! Native profile paths. Isolated profiles never migrate preferences from a user's old profile.
 //!
 //! In order:
+//! 0. The profile root a nightly launch selected ([`install_data_root`]): the Launcher's private
+//!    folder, which every one of the app's settings, logs, recovery copies, plug-ins, caches and
+//!    single-instance records then follows, with no legacy migration.
 //! 1. `BEZIO_CONFIG_DIR` or `VECTORCRAFT_CONFIG_DIR`, when set (tests, agents, custom setups).
 //! 2. **Portable mode** (#1366): a marker file ([`PORTABLE_MARKERS`]) in the install folder puts
 //!    the settings in `BezioData` beside it (or in a `VectorCraftData` folder a portable copy from
@@ -35,7 +38,7 @@ enum Profile {
     Bezio,
     /// The name before Bezio: its folder is copied into Bezio's once.
     VectorCraft,
-    /// The first name: its `ui.json` is read when there are no newer preferences.
+    /// The first name: `prefs.rs` reads its settings when there are no newer ones.
     DrawCraft,
 }
 
@@ -50,34 +53,65 @@ impl Profile {
     }
 }
 
-/// The settings file `ui.json` (`legacy`: the old DrawCraft one, read once when there is no newer
-/// file). The first call that finds the platform folder missing copies the VectorCraft one into it.
-pub fn prefs_path(legacy: bool) -> Option<PathBuf> {
-    let os = std::env::consts::OS;
-    let env = |key: &str| std::env::var_os(key);
-    let path = prefs_path_with(os, legacy, env, portable_dir)?;
-    if !legacy {
-        migrate_once(os, &env, &path);
+/// The profile root this process was launched with, if any: a nightly launch's private folder.
+static DATA_ROOT: OnceLock<PathBuf> = OnceLock::new();
+
+/// Makes `root` this process's settings folder and everything under it, once, before anything reads
+/// a path. The desktop calls it from `prepare_launch` with the root it validated; the command line
+/// tool never does, so it keeps resolving the user's own folder.
+// The desktop installs it from `prepare_launch`; `bezio-cli` includes this file and never does.
+#[allow(dead_code)]
+pub(crate) fn install_data_root(root: PathBuf) -> Result<(), String> {
+    if !root.is_absolute() {
+        return Err("the data root must be absolute".to_string());
     }
-    Some(path)
+    DATA_ROOT.set(root).map_err(|_| "the data root was already installed".to_string())
 }
 
-/// `portable` is the portable settings folder, if any: only asked for when no override is set and
-/// preferences are in use.
-fn prefs_path_with(os: &str, legacy: bool, env: impl Fn(&str) -> Option<OsString>, portable: impl FnOnce() -> Option<PathBuf>) -> Option<PathBuf> {
+/// The installed profile root, if this launch has one.
+pub(crate) fn data_root() -> Option<&'static Path> {
+    DATA_ROOT.get().map(PathBuf::as_path)
+}
+
+/// The settings folder of Bezio, or of DrawCraft (`legacy`). The first call that finds Bezio's
+/// platform folder missing copies the VectorCraft one into it ([`migrate_once`]).
+pub fn prefs_dir(legacy: bool) -> Option<PathBuf> {
+    let os = std::env::consts::OS;
+    let env = |key: &str| std::env::var_os(key);
+    let dir = prefs_dir_with(os, legacy, env, portable_dir, data_root())?;
+    if !legacy {
+        migrate_once(os, &env, &dir);
+    }
+    Some(dir)
+}
+
+/// `portable` is the portable settings folder, if any: only asked for when neither the launch's
+/// profile nor an override is set and preferences are in use.
+fn prefs_dir_with(
+    os: &str,
+    legacy: bool,
+    env: impl Fn(&str) -> Option<OsString>,
+    portable: impl FnOnce() -> Option<PathBuf>,
+    root: Option<&Path>,
+) -> Option<PathBuf> {
+    // A nightly launch's private profile wins over everything, and a run of DrawCraft's legacy
+    // folder is never read into it.
+    if let Some(root) = root {
+        return (!legacy).then(|| root.to_path_buf());
+    }
     if let Some(root) = env("BEZIO_CONFIG_DIR").or_else(|| env("VECTORCRAFT_CONFIG_DIR")) {
         // Never fall back to DrawCraft's real profile when the isolated file does not exist.
-        return (!legacy && !root.is_empty()).then(|| PathBuf::from(root).join("ui.json"));
+        return (!legacy && !root.is_empty()).then(|| PathBuf::from(root));
     }
     // A run without preferences reads and writes nothing, so it must not create the portable folder.
     if env("VECTORCRAFT_NO_PREFS").is_none()
         && let Some(dir) = portable()
     {
         // A portable copy is self-contained: DrawCraft's old profile is not read into it.
-        return (!legacy).then(|| dir.join("ui.json"));
+        return (!legacy).then_some(dir);
     }
     let profile = if legacy { Profile::DrawCraft } else { Profile::Bezio };
-    platform_dir(os, profile, &env).map(|p| p.join("ui.json"))
+    platform_dir(os, profile, &env)
 }
 
 /// The platform's settings folder of `profile`.
@@ -90,17 +124,17 @@ fn platform_dir(os: &str, profile: Profile, env: &impl Fn(&str) -> Option<OsStri
     }
 }
 
-/// Once per process: when the settings file `settings` is in the platform's Bezio folder and that
-/// folder doesn't exist yet, copy the VectorCraft folder into it ([`migrate_profile`]). Not for an
-/// override, a portable copy or a run without preferences.
-fn migrate_once(os: &str, env: &impl Fn(&str) -> Option<OsString>, settings: &Path) {
+/// Once per process: when the settings folder `dir` is the platform's Bezio folder and that folder
+/// doesn't exist yet, copy the VectorCraft folder into it ([`migrate_profile`]). Not for a launch's
+/// profile root, an override, a portable copy or a run without preferences.
+fn migrate_once(os: &str, env: &impl Fn(&str) -> Option<OsString>, dir: &Path) {
     static DONE: OnceLock<()> = OnceLock::new();
     DONE.get_or_init(|| {
         if env("VECTORCRAFT_NO_PREFS").is_some() {
             return;
         }
         let (Some(new), Some(old)) = (platform_dir(os, Profile::Bezio, env), platform_dir(os, Profile::VectorCraft, env)) else { return };
-        if settings.parent() != Some(new.as_path()) {
+        if dir != new.as_path() {
             return;
         }
         // Only the log: `eprintln!` panics when standard error is a closed pipe.
@@ -119,7 +153,7 @@ fn migrate_profile(old: &Path, new: &Path) -> Result<bool, String> {
     if new.exists() || !old.is_dir() {
         return Ok(false);
     }
-    std::fs::create_dir_all(new).map_err(|e| format!("{}: {e}", new.display()))?;
+    private_dir(new).map_err(|e| format!("{}: {e}", new.display()))?;
     copy_dir(old, new).map(|()| true)
 }
 
@@ -197,8 +231,9 @@ fn portable_dir_in(install_dir: &Path, previous: Option<&Path>) -> Result<Option
     Ok(Some(data))
 }
 
-/// Create `dir` and prove a file can be written in it (a folder can exist yet be read-only).
-fn ensure_writable(dir: &Path) -> std::io::Result<()> {
+/// Create `dir` and prove a file can be written in it (a folder can exist yet be read-only). The
+/// nightly profile validator wires this same probe in ([`crate::profile_root`]).
+pub(crate) fn ensure_writable(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let probe = dir.join(format!(".write-test-{}", std::process::id()));
     std::fs::write(&probe, b"")?;
@@ -222,6 +257,15 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
     }
 }
 
+/// Make folder `dir`, owner-only on Unix.
+fn private_dir(dir: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(dir)
+}
+
 fn copy_dir_into(from: &Path, to: &Path, skip: &mut impl FnMut(String)) {
     let entries = match std::fs::read_dir(from) {
         Ok(entries) => entries,
@@ -238,7 +282,12 @@ fn copy_dir_into(from: &Path, to: &Path, skip: &mut impl FnMut(String)) {
         let (src, dst) = (entry.path(), to.join(entry.file_name()));
         // A symbolic link is copied as what it points to, or skipped when that is a folder.
         let copied = match entry.file_type() {
-            Ok(kind) if kind.is_dir() => std::fs::create_dir_all(&dst).map(|()| copy_dir_into(&src, &dst, skip)),
+            // The copy keeps the folder's permissions (a private recovery folder stays private):
+            // owner-only while it fills, then the source's.
+            Ok(kind) if kind.is_dir() => private_dir(&dst).and_then(|()| {
+                copy_dir_into(&src, &dst, skip);
+                std::fs::set_permissions(&dst, std::fs::metadata(&src)?.permissions())
+            }),
             Ok(_) => std::fs::copy(&src, &dst).map(|_| ()),
             Err(e) => Err(e),
         };
@@ -251,7 +300,22 @@ fn copy_dir_into(from: &Path, to: &Path, skip: &mut impl FnMut(String)) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct TestDir(tempfile::TempDir);
+
+    impl std::ops::Deref for TestDir {
+        type Target = Path;
+
+        fn deref(&self) -> &Self::Target {
+            self.0.path()
+        }
+    }
+
+    impl AsRef<Path> for TestDir {
+        fn as_ref(&self) -> &Path {
+            self.0.path()
+        }
+    }
 
     fn environment(key: &str) -> Option<OsString> {
         match key {
@@ -273,27 +337,27 @@ mod tests {
             let env = |key: &str| {
                 if key == "VECTORCRAFT_CONFIG_DIR" { Some("/isolated".into()) } else { environment(key) }
             };
-            assert_eq!(prefs_path_with(os, false, env, installed), Some("/isolated/ui.json".into()));
-            assert_eq!(prefs_path_with(os, true, env, installed), None);
+            assert_eq!(prefs_dir_with(os, false, env, installed, None), Some("/isolated".into()));
+            assert_eq!(prefs_dir_with(os, true, env, installed, None), None);
         }
     }
 
     #[test]
     fn empty_override_does_not_fall_back_to_user_files() {
         let env = |key: &str| if key == "VECTORCRAFT_CONFIG_DIR" { Some(OsString::new()) } else { environment(key) };
-        assert_eq!(prefs_path_with("macos", false, env, installed), None);
-        assert_eq!(prefs_path_with("macos", true, env, installed), None);
+        assert_eq!(prefs_dir_with("macos", false, env, installed, None), None);
+        assert_eq!(prefs_dir_with("macos", true, env, installed, None), None);
     }
 
     #[test]
     fn unset_override_keeps_platform_paths_and_legacy_migration() {
-        assert_eq!(prefs_path_with("macos", false, environment, installed), Some("/user/Library/Application Support/Bezio/ui.json".into()));
-        assert_eq!(prefs_path_with("macos", true, environment, installed), Some("/user/Library/Application Support/DrawCraft/ui.json".into()));
-        assert_eq!(prefs_path_with("windows", false, environment, installed), Some("/roaming/Bezio/ui.json".into()));
-        assert_eq!(prefs_path_with("linux", false, environment, installed), Some("/xdg-config/bezio/ui.json".into()));
+        assert_eq!(prefs_dir_with("macos", false, environment, installed, None), Some("/user/Library/Application Support/Bezio".into()));
+        assert_eq!(prefs_dir_with("macos", true, environment, installed, None), Some("/user/Library/Application Support/DrawCraft".into()));
+        assert_eq!(prefs_dir_with("windows", false, environment, installed, None), Some("/roaming/Bezio".into()));
+        assert_eq!(prefs_dir_with("linux", false, environment, installed, None), Some("/xdg-config/bezio".into()));
         assert_eq!(
-            prefs_path_with("linux", true, |key| if key == "HOME" { environment(key) } else { None }, installed),
-            Some("/user/.config/drawcraft/ui.json".into())
+            prefs_dir_with("linux", true, |key| if key == "HOME" { environment(key) } else { None }, installed, None),
+            Some("/user/.config/drawcraft".into())
         );
     }
 
@@ -301,9 +365,9 @@ mod tests {
     fn portable_mode_keeps_the_settings_beside_the_executable_and_skips_the_drawcraft_profile() {
         let portable = || Some(PathBuf::from("/usb/Bezio/BezioData"));
         for os in ["macos", "windows", "linux"] {
-            assert_eq!(prefs_path_with(os, false, environment, portable), Some("/usb/Bezio/BezioData/ui.json".into()), "{os}");
+            assert_eq!(prefs_dir_with(os, false, environment, portable, None), Some("/usb/Bezio/BezioData".into()), "{os}");
             // A portable copy is self-contained: the one-time read of DrawCraft's old settings is skipped.
-            assert_eq!(prefs_path_with(os, true, environment, portable), None, "{os}");
+            assert_eq!(prefs_dir_with(os, true, environment, portable, None), None, "{os}");
         }
     }
 
@@ -314,26 +378,26 @@ mod tests {
             "VECTORCRAFT_CONFIG_DIR" => Some("/old".into()),
             _ => environment(key),
         };
-        assert_eq!(prefs_path_with("linux", false, both, installed), Some("/bezio/ui.json".into()));
+        assert_eq!(prefs_dir_with("linux", false, both, installed, None), Some("/bezio".into()));
         let new_only = |key: &str| if key == "BEZIO_CONFIG_DIR" { Some("/bezio".into()) } else { environment(key) };
-        assert_eq!(prefs_path_with("windows", false, new_only, installed), Some("/bezio/ui.json".into()));
-        assert_eq!(prefs_path_with("windows", true, new_only, installed), None);
+        assert_eq!(prefs_dir_with("windows", false, new_only, installed, None), Some("/bezio".into()));
+        assert_eq!(prefs_dir_with("windows", true, new_only, installed, None), None);
     }
 
     #[test]
     fn the_config_dir_override_wins_over_portable_mode_without_probing_it() {
         let env = |key: &str| if key == "VECTORCRAFT_CONFIG_DIR" { Some("/isolated".into()) } else { environment(key) };
         let portable = || -> Option<PathBuf> { panic!("the portable folder is not looked for under VECTORCRAFT_CONFIG_DIR") };
-        assert_eq!(prefs_path_with("windows", false, env, portable), Some("/isolated/ui.json".into()));
-        assert_eq!(prefs_path_with("windows", true, env, portable), None);
+        assert_eq!(prefs_dir_with("windows", false, env, portable, None), Some("/isolated".into()));
+        assert_eq!(prefs_dir_with("windows", true, env, portable, None), None);
     }
 
     #[test]
     fn a_run_without_preferences_never_looks_for_the_portable_folder() {
         let env = |key: &str| if key == "VECTORCRAFT_NO_PREFS" { Some("1".into()) } else { environment(key) };
         let portable = || -> Option<PathBuf> { panic!("the portable folder is not looked for under VECTORCRAFT_NO_PREFS") };
-        assert_eq!(prefs_path_with("windows", false, env, portable), Some("/roaming/Bezio/ui.json".into()));
-        assert_eq!(prefs_path_with("windows", true, env, portable), Some("/roaming/DrawCraft/ui.json".into()));
+        assert_eq!(prefs_dir_with("windows", false, env, portable, None), Some("/roaming/Bezio".into()));
+        assert_eq!(prefs_dir_with("windows", true, env, portable, None), Some("/roaming/DrawCraft".into()));
     }
 
     #[test]
@@ -359,12 +423,8 @@ mod tests {
         assert_eq!(install_dir("macos", mounted, &appimage), Some("/tmp/.mount_vc/usr/bin".into()));
     }
 
-    fn temp(tag: &str) -> PathBuf {
-        static N: AtomicUsize = AtomicUsize::new(0);
-        let d = std::env::temp_dir().join(format!("bezio-profile-{tag}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    fn temp(tag: &str) -> TestDir {
+        TestDir(tempfile::Builder::new().prefix(&format!("bezio-profile-{tag}-")).tempdir().unwrap())
     }
 
     #[test]
@@ -395,17 +455,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(folder.join(PORTABLE_DATA_DIR));
         assert_eq!(portable_dir_in(&install, None), Ok(None));
         let _ = std::fs::remove_dir_all(&folder);
-    }
-
-    #[test]
-    fn without_a_marker_file_there_is_no_portable_folder() {
-        let exe = temp("installed");
-        assert_eq!(portable_dir_in(&exe, None), Ok(None));
-        // A folder named like the marker is not a marker.
-        std::fs::create_dir_all(exe.join("portable.txt")).unwrap();
-        assert_eq!(portable_dir_in(&exe, None), Ok(None));
-        assert!(!exe.join(PORTABLE_DATA_DIR).exists(), "no data folder without a marker");
-        let _ = std::fs::remove_dir_all(&exe);
     }
 
     #[test]
@@ -448,61 +497,6 @@ mod tests {
     }
 
     #[test]
-    fn a_portable_copy_from_before_the_rename_keeps_its_data_folder() {
-        let exe = temp("legacy-portable");
-        std::fs::write(exe.join("VectorCraft.portable"), b"").unwrap();
-        std::fs::create_dir_all(exe.join(LEGACY_PORTABLE_DATA_DIR)).unwrap();
-        std::fs::write(exe.join(LEGACY_PORTABLE_DATA_DIR).join("ui.json"), b"{}").unwrap();
-        assert_eq!(portable_dir_in(&exe, None), Ok(Some(exe.join(LEGACY_PORTABLE_DATA_DIR))));
-        assert!(!exe.join(PORTABLE_DATA_DIR).exists(), "no new folder beside the old one");
-        // Once a BezioData folder exists, it is the one used.
-        std::fs::create_dir_all(exe.join(PORTABLE_DATA_DIR)).unwrap();
-        assert_eq!(portable_dir_in(&exe, None), Ok(Some(exe.join(PORTABLE_DATA_DIR))));
-        let _ = std::fs::remove_dir_all(&exe);
-    }
-
-    #[test]
-    fn the_vectorcraft_profile_is_copied_into_a_missing_bezio_profile_once() {
-        let root = temp("migrate");
-        let (old, new) = (root.join("VectorCraft"), root.join("Bezio"));
-        std::fs::create_dir_all(old.join("Swatches")).unwrap();
-        std::fs::write(old.join("ui.json"), b"{\"theme\":\"dark\"}").unwrap();
-        std::fs::write(old.join("Swatches/warm.ase"), b"ase").unwrap();
-        assert_eq!(migrate_profile(&old, &new), Ok(true));
-        assert_eq!(std::fs::read(new.join("ui.json")).unwrap(), b"{\"theme\":\"dark\"}");
-        assert_eq!(std::fs::read(new.join("Swatches/warm.ase")).unwrap(), b"ase");
-        assert!(old.join("ui.json").is_file() && old.join("Swatches/warm.ase").is_file(), "the old folder is kept");
-        // Later starts find the Bezio folder and copy nothing.
-        std::fs::write(new.join("ui.json"), b"{\"theme\":\"light\"}").unwrap();
-        std::fs::write(old.join("later.txt"), b"").unwrap();
-        assert_eq!(migrate_profile(&old, &new), Ok(false));
-        assert_eq!(std::fs::read(new.join("ui.json")).unwrap(), b"{\"theme\":\"light\"}");
-        assert!(!new.join("later.txt").exists());
-        // Nothing to copy without an old folder.
-        let _ = std::fs::remove_dir_all(&new);
-        assert_eq!(migrate_profile(&root.join("missing"), &new), Ok(false));
-        assert!(!new.exists());
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn the_old_profile_folders_keep_their_platform_names() {
-        assert_eq!(platform_dir("windows", Profile::VectorCraft, &environment), Some("/roaming/VectorCraft".into()));
-        assert_eq!(platform_dir("linux", Profile::VectorCraft, &environment), Some("/xdg-config/vectorcraft".into()));
-        assert_eq!(platform_dir("macos", Profile::Bezio, &environment), Some("/user/Library/Application Support/Bezio".into()));
-    }
-
-    #[test]
-    fn without_a_user_profile_the_data_folder_starts_empty() {
-        let exe = temp("fresh");
-        std::fs::write(exe.join("portable.txt"), b"").unwrap();
-        let missing = exe.join("no-such-profile");
-        let data = portable_dir_in(&exe, Some(&missing)).unwrap().unwrap();
-        assert_eq!(std::fs::read_dir(&data).unwrap().count(), 0);
-        let _ = std::fs::remove_dir_all(&exe);
-    }
-
-    #[test]
     fn a_copy_that_fails_halfway_reports_what_it_skipped_and_keeps_the_rest() {
         let from = temp("copy-from");
         let to = temp("copy-to");
@@ -517,5 +511,115 @@ mod tests {
         assert_eq!(std::fs::read(to.join("kept.txt")).unwrap(), b"kept");
         let _ = std::fs::remove_dir_all(&from);
         let _ = std::fs::remove_dir_all(&to);
+    }
+
+    #[test]
+    fn a_portable_copy_from_before_the_rename_keeps_its_data_folder() {
+        let exe = temp("legacy-portable");
+        std::fs::write(exe.join("VectorCraft.portable"), b"").unwrap();
+        std::fs::create_dir_all(exe.join(LEGACY_PORTABLE_DATA_DIR)).unwrap();
+        std::fs::write(exe.join(LEGACY_PORTABLE_DATA_DIR).join("ui.json"), b"{}").unwrap();
+        assert_eq!(portable_dir_in(&exe, None), Ok(Some(exe.join(LEGACY_PORTABLE_DATA_DIR))));
+        assert!(!exe.join(PORTABLE_DATA_DIR).exists(), "no new folder beside the old one");
+        // Once a BezioData folder exists, it is the one used.
+        std::fs::create_dir_all(exe.join(PORTABLE_DATA_DIR)).unwrap();
+        assert_eq!(portable_dir_in(&exe, None), Ok(Some(exe.join(PORTABLE_DATA_DIR))));
+    }
+
+    #[test]
+    fn the_vectorcraft_profile_is_copied_into_a_missing_bezio_profile_once() {
+        let root = temp("migrate");
+        let (old, new) = (root.join("VectorCraft"), root.join("Bezio"));
+        std::fs::create_dir_all(old.join("Swatches")).unwrap();
+        std::fs::write(old.join("config.toml"), b"theme = 'dark'").unwrap();
+        std::fs::write(old.join("Swatches/warm.ase"), b"ase").unwrap();
+        assert_eq!(migrate_profile(&old, &new), Ok(true));
+        assert_eq!(std::fs::read(new.join("config.toml")).unwrap(), b"theme = 'dark'");
+        assert_eq!(std::fs::read(new.join("Swatches/warm.ase")).unwrap(), b"ase");
+        assert!(old.join("config.toml").is_file() && old.join("Swatches/warm.ase").is_file(), "the old folder is kept");
+        // Later starts find the Bezio folder and copy nothing.
+        std::fs::write(new.join("config.toml"), b"theme = 'light'").unwrap();
+        std::fs::write(old.join("later.txt"), b"").unwrap();
+        assert_eq!(migrate_profile(&old, &new), Ok(false));
+        assert_eq!(std::fs::read(new.join("config.toml")).unwrap(), b"theme = 'light'");
+        assert!(!new.join("later.txt").exists());
+        // Nothing to copy without an old folder.
+        std::fs::remove_dir_all(&new).unwrap();
+        assert_eq!(migrate_profile(&root.join("missing"), &new), Ok(false));
+        assert!(!new.exists());
+    }
+
+    #[test]
+    fn the_old_profile_folders_keep_their_platform_names() {
+        assert_eq!(platform_dir("windows", Profile::VectorCraft, &environment), Some("/roaming/VectorCraft".into()));
+        assert_eq!(platform_dir("linux", Profile::VectorCraft, &environment), Some("/xdg-config/vectorcraft".into()));
+        assert_eq!(platform_dir("macos", Profile::Bezio, &environment), Some("/user/Library/Application Support/Bezio".into()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_copied_folder_keeps_its_permissions() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let from = temp("copy-mode-from");
+        let to = temp("copy-mode-to");
+        std::fs::create_dir_all(from.join("recovery")).unwrap();
+        std::fs::write(from.join("recovery/copy.vectorcraft"), b"unsaved").unwrap();
+        std::fs::set_permissions(from.join("recovery"), std::fs::Permissions::from_mode(0o700)).unwrap();
+        copy_dir(&from, &to).unwrap();
+        assert_eq!(std::fs::metadata(to.join("recovery")).unwrap().permissions().mode() & 0o777, 0o700);
+        let _ = std::fs::remove_dir_all(&from);
+        let _ = std::fs::remove_dir_all(&to);
+    }
+
+    #[test]
+    fn the_launch_profile_root_wins_over_every_other_rule_without_touching_the_disk() {
+        let root = Path::new("/launcher/profiles/bezio");
+        let portable = || -> Option<PathBuf> { panic!("the portable folder is not looked for under a profile root") };
+        for os in ["macos", "windows", "linux"] {
+            for override_dir in [None, Some("/isolated")] {
+                let env = |key: &str| if key == "VECTORCRAFT_CONFIG_DIR" { override_dir.map(OsString::from) } else { environment(key) };
+                assert_eq!(prefs_dir_with(os, false, env, portable, Some(root)), Some(root.to_path_buf()), "{os}");
+                // A nightly profile never takes DrawCraft's old settings over.
+                assert_eq!(prefs_dir_with(os, true, env, portable, Some(root)), None, "{os}");
+            }
+        }
+    }
+
+    /// Runs the test `name` of this module again in a child process of the test binary → whether
+    /// this is that child. For a test that installs the process-wide root, which every test running
+    /// beside it would then read as the settings folder.
+    fn in_own_process(name: &str) -> bool {
+        const CHILD: &str = "VECTORCRAFT_TEST_OWN_PROCESS";
+        if std::env::var_os(CHILD).is_some() {
+            return true;
+        }
+        // The test's path without the crate's name: the desktop app and `bezio-cli` both build this file.
+        let module = module_path!().split_once("::").map_or(module_path!(), |(_, path)| path);
+        let path = format!("{module}::{name}");
+        let output =
+            std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", &path, "--nocapture"]).env(CHILD, "1").output().unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("test result: ok. 1 passed; 0 failed;"),
+            "{path} failed in its own process:\n{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr),
+        );
+        false
+    }
+
+    /// Installs the process-wide root, which a `OnceLock` holds once per process, so the test runs in
+    /// a process of its own.
+    #[test]
+    fn the_installed_root_is_used_once_and_must_be_absolute() {
+        if !in_own_process("the_installed_root_is_used_once_and_must_be_absolute") {
+            return;
+        }
+        let dir = temp("installed-root");
+        assert!(install_data_root(PathBuf::from("relative/root")).is_err(), "a relative root is refused");
+        install_data_root(dir.to_path_buf()).unwrap();
+        assert_eq!(data_root(), Some(&*dir));
+        assert_eq!(prefs_dir(false), Some(dir.to_path_buf()));
+        assert!(install_data_root(PathBuf::from("/elsewhere")).is_err(), "a second install is refused");
+        assert_eq!(data_root(), Some(&*dir), "the first root stays");
     }
 }

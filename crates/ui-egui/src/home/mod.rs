@@ -775,14 +775,18 @@ pub fn command(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<V
         })(),
         "account.invite" => (|| {
             need_session(app)?;
-            let team = s("team").or_else(|| app.home.current_team().map(|t| t.id.clone())).ok_or("Create a team first")?;
+            // The team just made counts before `me` lists it.
+            let team =
+                s("team").or_else(|| app.home.current_team().map(|t| t.id.clone())).or_else(|| app.home.team.clone()).ok_or("Create a team first")?;
             let invites: Vec<Invite> = p.get("invites").and_then(|v| serde_json::from_value(v.clone()).ok()).ok_or("invites: [{email, role}]")?;
             request(app, "POST", &format!("{TEAMS}/{team}/invites"), json_body(&invites), Req::FileChanged { what: "Invitations sent" });
             Ok(Value::Null)
         })(),
         "account.createProject" => (|| {
             need_session(app)?;
-            let team = s("team").or_else(|| app.home.current_team().map(|t| t.id.clone())).ok_or("Create a team first")?;
+            // The team just made counts before `me` lists it.
+            let team =
+                s("team").or_else(|| app.home.current_team().map(|t| t.id.clone())).or_else(|| app.home.team.clone()).ok_or("Create a team first")?;
             let req = CreateProject {
                 name: s("name").unwrap_or_default(),
                 preset: s("preset").unwrap_or_default(),

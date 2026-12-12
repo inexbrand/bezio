@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   Produces, in $env:DIST (default: dist/release):
-    bezio-<version>-windows-<arch>.msi            per-machine installer (WiX v5)
+    bezio-<version>-windows-<arch>.msi            installer for one account or everyone (WiX v5)
     bezio-<version>-windows-<arch>-portable.zip   bezio.exe + bezio-cli.exe + portable.txt
 
   The binaries link the C runtime statically (+crt-static), so neither the MSI nor the portable
@@ -58,6 +58,8 @@ if (-not $env:VECTORCRAFT_BUILD_DATE) { $env:VECTORCRAFT_BUILD_DATE = (Get-Date)
 Write-Output "Bezio $Version for Windows $Arch ($Target)"
 
 if (-not $SkipBuild) {
+  # A stable package is built from the stable channel, whatever the caller's environment says.
+  $env:VECTORCRAFT_BUILD_CHANNEL = 'stable'
   # Static CRT: no VC++ redistributable needed. Scoped to the target so host build scripts and
   # proc-macros are unaffected.
   $flagVar = 'CARGO_TARGET_' + ($Target.ToUpper() -replace '-', '_') + '_RUSTFLAGS'
@@ -69,6 +71,18 @@ if (-not $SkipBuild) {
 }
 
 $Bin = Join-Path $TargetDir "$Target\release"
+
+# A nightly executable can never be packaged as the stable app: its identity, its updates and its
+# data folder are the nightly ones, and the MSI would install it over the stable installation.
+$productName = (Get-Item -LiteralPath (Join-Path $Bin 'bezio.exe')).VersionInfo.ProductName
+if ($productName -eq 'Bezio Nightly') {
+  throw 'a Bezio Nightly executable cannot be packaged as stable'
+}
+# No VERSIONINFO at all reads as an empty name, and an executable built without the resource
+# compiler (or taken from another source with -SkipBuild) must not reach the stable MSI that way.
+if ($productName -cne 'Bezio') {
+  throw "the executable has no stable VERSIONINFO (ProductName '$productName'); rebuild with the resource compiler available"
+}
 
 # Check both binaries' PE headers before packaging. Machine (COFF header) must match -Arch, so an
 # x64 build can never ship labelled arm64. Subsystem (optional header): 2 = Windows GUI, 3 = console.
@@ -157,6 +171,8 @@ Invoke-Native 'wix build' {
     -d "DocsDir=$Docs" -d "BannerBmp=$Banner" -d "DialogBmp=$Dialog" `
     -o $Msi
 }
+# Check the compiled scope, path and registration contract before signing.
+& (Join-Path $PSScriptRoot 'check-install-policy.ps1') -MsiPath $Msi
 # wix writes its debug symbols (.wixpdb) next to the MSI; keep them out of the release assets.
 Remove-Item -Force -ErrorAction SilentlyContinue ([IO.Path]::ChangeExtension($Msi, '.wixpdb'))
 & (Join-Path $PSScriptRoot 'sign.ps1') $Msi

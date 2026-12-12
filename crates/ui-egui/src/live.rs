@@ -12,15 +12,14 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Weak};
 
+use craft_geom::Point;
 use egui::{Color32, CornerRadius, Pos2, Shape, Stroke, pos2, vec2};
 use serde_json::{Value, json};
 use vectorcraft_cloud::CloudRef;
 use vectorcraft_cloud::live::{self, ImageData, Images, LIVE_PATH, Peer, ToClient, ToServer};
 use vectorcraft_doc::Document;
-use vectorcraft_geom::Point;
 
 use crate::VectorcraftApp;
-use crate::canvas::Xf;
 
 /// What a socket tells the app.
 #[derive(Clone, Debug, PartialEq)]
@@ -584,7 +583,7 @@ fn color32(c: [u8; 3]) -> Color32 {
 
 /// On the canvas, after the art: note the pointer, draw the others' cursors and chat, and this
 /// person's chat box.
-pub fn canvas(app: &mut VectorcraftApp, ui: &mut egui::Ui, painter: &egui::Painter, xf: &Xf) {
+pub fn canvas(app: &mut VectorcraftApp, ui: &mut egui::Ui, painter: &egui::Painter, xf: &craft::behavior::CanvasView) {
     let joined = app.live.room.as_ref().is_some_and(|r| r.you.is_some());
     if !joined {
         app.live.pointer = None;
@@ -617,7 +616,7 @@ pub fn canvas(app: &mut VectorcraftApp, ui: &mut egui::Ui, painter: &egui::Paint
     let mut text = app.live.chat.clone().unwrap_or_default();
     let mut done = false;
     let mut close = false;
-    egui::Area::new(egui::Id::new("live-chat")).fixed_pos(at + vec2(14.0, 16.0)).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
+    egui::Area::new(egui::Id::unique("live-chat")).fixed_pos(at + vec2(14.0, 16.0)).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
         egui::Frame::new().fill(color).corner_radius(CornerRadius::same(12)).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
             ui.visuals_mut().override_text_color = Some(Color32::WHITE);
             ui.visuals_mut().extreme_bg_color = Color32::TRANSPARENT;
@@ -687,13 +686,14 @@ pub fn avatars(app: &mut VectorcraftApp, ui: &mut egui::Ui) {
     ui.add_space(6.0);
     if extra > 0 {
         let (r, _) = ui.allocate_exact_size(vec2(26.0, 26.0), egui::Sense::hover());
-        let t = crate::theme::Tokens::get(ui.ctx());
-        ui.painter().circle_filled(r.center(), 12.0, t.button);
-        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, format!("+{extra}"), egui::FontId::proportional(11.0), t.text);
+        let v = ui.visuals();
+        let (fill, text) = (v.widgets.inactive.bg_fill, v.text_color());
+        ui.painter().circle_filled(r.center(), 12.0, fill);
+        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, format!("+{extra}"), egui::FontId::proportional(11.0), text);
     }
     for (name, color, me) in people {
         let (r, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), if me { egui::Sense::click() } else { egui::Sense::hover() });
-        ui.painter().circle(r.center(), 12.0, color32(color), Stroke::new(2.0, crate::theme::Tokens::get(ui.ctx()).panel));
+        ui.painter().circle(r.center(), 12.0, color32(color), Stroke::new(2.0, ui.visuals().panel_fill));
         let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
         ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, initial, egui::FontId::proportional(12.0), Color32::WHITE);
         let tip = if me { format!("{name} · {}", tl!("You (click to change your name)")) } else { name };
@@ -708,12 +708,13 @@ pub fn avatars(app: &mut VectorcraftApp, ui: &mut egui::Ui) {
 fn name_dialog(app: &mut VectorcraftApp, ctx: &egui::Context) {
     let Some(mut text) = app.live.asking.clone() else { return };
     // After a dialog that is open (Share): a modal under it would take its clicks.
-    if app.ui.dialog.is_some() {
+    let host_modal = app.dialogs().is_some_and(|d| d.with(|h| h.shows_modal()));
+    if host_modal || crate::dialogs::cloud_share::is_open(ctx) || crate::dialogs::cloud_files::is_open(ctx) {
         return;
     }
     let mut chosen = None;
     let can_cancel = !app.live.name.is_empty();
-    let modal = egui::Modal::new(egui::Id::new("live-name")).show(ctx, |ui| {
+    let modal = egui::Modal::new(egui::Id::unique("live-name")).show(ctx, |ui| {
         ui.set_width(300.0);
         ui.heading(tl!("What's your name?"));
         ui.label(tl!("Others see it next to your cursor"));

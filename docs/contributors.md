@@ -42,7 +42,7 @@ user (or by a maintainer with a `consent_source`). Delete your entry to remove y
 
 Regenerate `contributors/contributors.json` from the git history (commit counts and line stats per
 GitHub username, and the models named in `Co-Authored-By` trailers), and verify that each
-`people.toml` entry was committed by its own user. The stats carried over from VectorCraft, the
+`people.toml` entry was committed by its own user. The stats carried over from Bezio, the
 project Bezio is derived from, stay in the file.
 
 Commit the updated `contributors/contributors.json`. Git author names and emails are never recorded.

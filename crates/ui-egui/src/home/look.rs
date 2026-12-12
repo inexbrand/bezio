@@ -92,8 +92,12 @@ pub const DARK: Palette = Palette {
 };
 
 /// The palette for the UI's brightness.
-pub fn palette(ctx: &egui::Context) -> Palette {
-    if crate::theme::Tokens::get(ctx).dark { DARK } else { LIGHT }
+pub fn palette(ui: &Ui) -> Palette {
+    // The craft theme's background decides light or dark (egui's own `dark_mode` isn't set by it).
+    let env = craft::ui::runtime::env::Env::of(ui);
+    let [r, g, b, _] = env.tokens.tokens().color.surface.background.0;
+    let luma = 0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b);
+    if luma < 128.0 { DARK } else { LIGHT }
 }
 
 /// Avatar colours, by [`vectorcraft_cloud::account::Person::color`].
@@ -152,7 +156,7 @@ impl Art {
 type Cache = HashMap<String, Option<TextureHandle>>;
 
 fn cached(ctx: &egui::Context, key: String, make: impl FnOnce() -> Option<egui::ColorImage>) -> Option<TextureHandle> {
-    let id = egui::Id::new("bezio-home-textures");
+    let id = egui::Id::unique("bezio-home-textures");
     if let Some(hit) = ctx.data(|d| d.get_temp::<Arc<std::sync::Mutex<Cache>>>(id)).and_then(|c| c.lock().ok().and_then(|m| m.get(&key).cloned())) {
         return hit;
     }
@@ -638,7 +642,7 @@ pub fn field(ui: &mut Ui, p: &Palette, f: Field<'_>, text: &mut String, width: f
         .text_color(p.text)
         .font(regular(14.0))
         .password(hidden)
-        .vertical_align(egui::Align::Center)
+        .align(egui::Align2::LEFT_CENTER)
         .margin(egui::Margin::ZERO);
     let resp = ui.put(tr, edit);
     if toggled && let Some(show) = f.password {
@@ -734,7 +738,7 @@ pub fn segmented(ui: &mut Ui, p: &Palette, items: &[&str], chosen: usize, id: &s
     let mut clicked = None;
     for (i, (g, w)) in galleys.into_iter().zip(widths).enumerate() {
         let tr = Rect::from_min_size(pos2(x, r.top() + 3.0), vec2(w, 26.0));
-        let resp = ui.interact(tr, ui.id().with((id, i)), Sense::click());
+        let resp = ui.interact(tr, ui.scope_id().with((id, i)), Sense::click());
         let on = i == chosen;
         if on {
             ui.painter().add(shadow_xs(p).as_shape(tr, CornerRadius::same(6)));

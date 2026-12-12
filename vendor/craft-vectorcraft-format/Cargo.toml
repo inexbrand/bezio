@@ -1,0 +1,18 @@
+# craft-libs' craft-vectorcraft-format at rev a602ff4692de25f9d13b8bec0e285877f984a5fc, patched for Bezio:
+# native files are written as `"format": "bezio"` / `.bezio` from version 5, and `vectorcraft` and
+# `drawcraft` files still open. Root Cargo.toml [patch] points the git dependency here.
+[package]
+autotests = false
+name = "craft-vectorcraft-format"
+description = "The envelope of the native .bezio file (formerly .vectorcraft): members, version, embedded images and the data after the JSON."
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+publish = false
+
+[dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
