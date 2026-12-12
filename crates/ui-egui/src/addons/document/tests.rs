@@ -49,7 +49,7 @@ fn save_a_timestamped_copy_writes_beside_the_document() {
     click(&mut app, "Save a Timestamped Copy");
     let names = files(&dir);
     assert_eq!(names.len(), 2, "{names:?}");
-    assert!(names.iter().any(|n| n.starts_with("card_20") && n.ends_with(".vectorcraft")), "{names:?}");
+    assert!(names.iter().any(|n| n.starts_with("card_20") && n.ends_with(".bezio")), "{names:?}");
     assert!(app.ui.status.starts_with("Saved "), "{}", app.ui.status);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -227,8 +227,8 @@ fn batch_trace_folder_asks_for_both_folders() {
     assert!(asked_for_folder(&picker));
     picker.answer(&[out.to_str().unwrap()]);
     poll(&mut app, &ctx);
-    assert!(out.join("a.vectorcraft").exists(), "{}", app.ui.status);
-    assert!(!out.join("b.vectorcraft").exists());
+    assert!(out.join("a.bezio").exists(), "{}", app.ui.status);
+    assert!(!out.join("b.bezio").exists());
     assert!(app.session.documents().is_empty(), "the images' documents are closed");
     let asked = picker.requests().len();
     let r = app.run(BATCH_TRACE, json!({})).unwrap();

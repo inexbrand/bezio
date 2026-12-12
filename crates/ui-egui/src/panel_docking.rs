@@ -68,6 +68,8 @@ pub(crate) struct Runtime {
     specs: Tracked<Specs>,
     /// The tool rails of the layout, which Shift+Tab keeps shown, kept up to date by [`refresh_specs`].
     rails: Tracked<BTreeSet<PanelKey>>,
+    /// The panels that show over Bezio's workspace Home: Help's Discover (F1). Filled on first use.
+    home_keeps: Tracked<BTreeSet<PanelKey>>,
     /// What each tool rail of the layout reads across passes, by its panel.
     pub(crate) rail_models: HashMap<String, crate::toolbar::RailModel>,
     /// A panel just floated out of a tool rail, whose window takes over the held press on the next
@@ -1396,9 +1398,15 @@ pub(crate) fn show(app: &mut VectorcraftApp, ui: &mut egui::Ui, keeps_tools: boo
     let specs = std::mem::take(&mut app.dock_rt.specs);
     let rails = std::mem::take(&mut app.dock_rt.rails);
     // The rails are what Shift+Tab keeps; while the panels show, the area hides none.
-    // Bezio's workspace Home fills the window: no tools or panels beside it.
-    let hide = if presenting || crate::menus::home_showing(app) {
+    // Bezio's workspace Home fills the window: no tools or panels beside it, only Discover (F1).
+    if app.dock_rt.home_keeps.is_empty() {
+        app.dock_rt.home_keeps.edit(|keeps| keeps.insert(PanelKey::of("discover")));
+    }
+    let home_keeps = std::mem::take(&mut app.dock_rt.home_keeps);
+    let hide = if presenting {
         HidePanels::All
+    } else if crate::menus::home_showing(app) {
+        HidePanels::Except(&home_keeps)
     } else if keeps_tools {
         HidePanels::Except(&rails)
     } else {
@@ -1429,6 +1437,7 @@ pub(crate) fn show(app: &mut VectorcraftApp, ui: &mut egui::Ui, keeps_tools: boo
     };
     app.dock_rt.specs = specs;
     app.dock_rt.rails = rails;
+    app.dock_rt.home_keeps = home_keeps;
     // A workspace a command switched to or changed in this pass (`Workspace::replace`) stays; the
     // pass's edits were to the one it replaced.
     if app.ui.dock_workspace.revision() == revision {
