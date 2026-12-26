@@ -2,7 +2,7 @@
 # installs exactly that version, so an older nextest refuses to run (exit 92 REQUIRED_VERSION_NOT_MET).
 nextest-version = "0.9.150"
 
-# The upstream sync pull request's CI runs every test rather than stopping at the first failure
-# (.github/workflows/ci.yml sets NEXTEST_PROFILE=sync for it). Remove once that PR is merged.
+# CI of an upstream sync runs every test rather than stopping at the first failure
+# (.github/scripts/upstream-sync.py ci-env sets NEXTEST_PROFILE=sync for it).
 [profile.sync]
 fail-fast = false

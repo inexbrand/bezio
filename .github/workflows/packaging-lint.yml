@@ -1,5 +1,5 @@
 # Quick static checks for the release pipeline (seconds, no Rust build): workflow syntax
-# (actionlint), the packaging shell scripts (shellcheck) and PowerShell scripts (the PowerShell
+# (actionlint), the workflow scripts' tests, the packaging shell scripts (shellcheck) and PowerShell scripts (the PowerShell
 # parser), the Linux desktop entry and AppStream metadata, and Bezio's package identity
 # (packaging/check-app-specific.sh); and, on Windows, the MSI's install-scope policy on metadata-only
 # fixture packages (packaging/windows/test-install-policy.ps1).
@@ -8,9 +8,9 @@ name: Packaging lint
 on:
   push:
     branches: [main, release]
-    paths: [".github/workflows/**", "packaging/**", "assets/brand/**"]
+    paths: [".github/workflows/**", ".github/scripts/**", "packaging/**", "assets/brand/**"]
   pull_request:
-    paths: [".github/workflows/**", "packaging/**", "assets/brand/**"]
+    paths: [".github/workflows/**", ".github/scripts/**", "packaging/**", "assets/brand/**"]
   workflow_dispatch:
 
 permissions:
@@ -39,6 +39,8 @@ jobs:
           tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
       - name: Workflows (actionlint, with shellcheck on their run scripts)
         run: '"$RUNNER_TEMP/actionlint" -color'
+      - name: Workflow scripts (their tests)
+        run: python3 -m unittest discover -s .github/scripts/tests
       - name: Shell scripts (shellcheck)
         run: |
           set -euo pipefail

@@ -75,14 +75,11 @@ jobs:
             vectorcraft vectorcraft-web vectorcraft-cli vectorcraft-mcp xtask vectorcraft-eps vectorcraft-render vectorcraft-three-d
             (rest)
         run: echo "GATE_SHARDS=$GATE_SHARDS"
-      # One-time, for the pull request that syncs upstream VectorCraft: test-lint judges only
-      # Bezio's lines over the upstream tree (refs/sync-base/0.25.3), not all of upstream's code.
-      # Remove this step once that pull request is merged.
-      - name: Upstream sync lint base
-        if: github.head_ref == 'upstream-sync'
-        run: |
-          git fetch --no-tags --depth=1 origin refs/sync-base/0.25.3:refs/sync-base/0.25.3
-          echo "TEST_LINT_BASE=refs/sync-base/0.25.3" >> "$GITHUB_ENV"
+      # When the change moves .github/upstream-sync.json to another upstream release (a sync's pull
+      # request, or its merge to main): test-lint judges only Bezio's lines over that release's tree
+      # (refs/sync-base/<version>), not all of upstream's code. Otherwise it does nothing.
+      - name: Upstream sync settings
+        run: python3 .github/scripts/upstream-sync.py ci-env
       - name: Checks (cargo xtask ci checks)
         run: cargo xtask ci checks
       - name: Doctests and the tests without the bundled fonts (cargo xtask ci after-archive)
@@ -121,10 +118,8 @@ jobs:
           set -euo pipefail
           curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
           cargo nextest --version
-      # One-time, for the upstream sync pull request: report every failing test, not the first.
-      # Remove with the "Upstream sync lint base" step once it is merged.
-      - name: Upstream sync runs every test
-        if: github.head_ref == 'upstream-sync'
-        run: echo "NEXTEST_PROFILE=sync" >> "$GITHUB_ENV"
+      # An upstream sync reports every failing test, not the first (NEXTEST_PROFILE=sync).
+      - name: Upstream sync settings
+        run: python3 .github/scripts/upstream-sync.py ci-env
       - name: Tests (cargo xtask ci shard)
         run: cargo xtask ci shard

@@ -1,6 +1,6 @@
 # Development
 
-> **Last updated:** 2026-11-24 · **Change:** Fonts: the interface font stack is the framework's, set up by `ui_fonts()` and installed by `embed::install`; `theme::install_fonts` is gone and the `interface-fonts` feature changes nothing; previously: renamed to Bezio.
+> **Last updated:** 2026-12-26 · **Change:** Upstream releases: how a new VectorCraft release reaches Bezio; previously: Fonts: the interface font stack is the framework's, set up by `ui_fonts()` and installed by `embed::install`; `theme::install_fonts` is gone and the `interface-fonts` feature changes nothing; previously: renamed to Bezio.
 
 ## Web build
 
@@ -349,6 +349,26 @@ The app decides which cursors exist; whoever draws them works from the list. For
 
 `cargo xtask test-lint` (part of `cargo xtask ci`) checks tests that a wrong result can pass, in the lines and tests changed since a base. It fails on a hit of any of its rules: an `assert_eq!` or `assert_ne!` of an expression with itself, such as `assert_eq!(x, x)` (`self-compare`), `#[ignore]` without a reason (`ignore-without-reason`), `thread::sleep` in test code (`sleep`), test code that reads Rust source outside the audits listed in `SOURCE_AUDITS` (`reads-source`), a test that a `cfg` on it or on a `mod` above it excludes from every CI target that builds the crate (`never-run`), a test whose only checks are that a value exists or a collection is not empty (`is_ok`, `is_some`, `!is_empty`, `len() > 0`: `only-weak`), `assert!(….all(…))` on a collection the test does not show to be non-empty (`all-unguarded`), a process test that checks only the exit status (`exit-status-only`), a test with no assertion and no asserting helper (`no-assertion`), a silent early `return` on a value from the code under test (`early-return`), an environment variable that no CI leg sets (`env-gate-unset`), and the hits of `census`, `mirror`, `constant-echo`, `fixture-only` and `exact-pixel`. `never-run` reports a test only when it can evaluate the `cfg` on every such target; a predicate it does not evaluate, such as a `feature`, counts as unknown, so `#[cfg(all(feature = "gpu", not(feature = "gpu")))]` is not reported. A `never-run` test that still builds on macOS or Windows, such as a test of a macOS-only module, is listed without failing; run it locally on that platform. The base is `--base <rev>` or `TEST_LINT_BASE`; in CI it is the first parent of the checked-out commit, and elsewhere the merge base with `upstream/main` or `origin/main`. Hits on unchanged lines are counted but do not fail it, except a `never-run` test in an unchanged file whose last CI route the change takes away: a changed `mod` declaration or `cfg` in a file that loads it, or a removed `mod` or `#[path]` declaration that was the last one loading it. A `// test-lint: allow <rule> <reason>` comment exempts its own line and the line below it; `xtask/src/test_lint.rs` lists the rules and their ids. `cargo xtask test-lint --all` lists every hit in the workspace by crate and rule, and does not fail.
 
+## Upstream releases
+
+Bezio derives from VectorCraft and takes its releases without its history. `.github/workflows/upstream-sync.yml` looks for a new stable release every day (and by hand: Actions, Upstream sync, Run workflow). `.github/upstream-sync.json` records the release that main contains.
+
+1. The new release's tree becomes one commit on the previous release's, `refs/sync-base/<version>`. That commit is the only upstream object pushed here. Upstream's `.github` is left out of it.
+2. The two upstream trees get the renames that are always right (the product name, the app id, `vectorcraft://`, the `vectorcraft-cli` command in prose), and are merged into main as a three-way merge. Text that upstream did not change is not touched. The patched `vendor/craft-vectorcraft-format` is merged with the craft-libs revision that upstream now pins. Files Bezio removed stay removed.
+3. Without conflicts, `cargo metadata` completes `Cargo.lock`, `cargo fmt` runs, and the result is pushed to `sync/upstream` as one commit with a pull request labelled `upstream-sync`. The workflow starts CI on it and never merges it. Its description lists the files whose new lines still name upstream, such as `"vectorcraft"` as a format, which the tests usually find.
+4. With conflicts, an issue labelled `upstream-sync-conflict` lists the files, and no branch is pushed. In a clean checkout of main:
+
+   ```sh
+   git switch -c sync/upstream
+   python3 .github/scripts/upstream-sync.py resolve --version 0.27.0
+   ```
+
+   This leaves the conflicted files unmerged in the index and everything else staged. Resolve them, run `cargo metadata` and `cargo fmt --all`, commit, and open a pull request.
+
+Once `sync/upstream` has a person's commit, the workflow leaves the branch alone. Review a sync as third-party code: the release workflow builds main with the signing secrets. When a change moves `.github/upstream-sync.json` to another release, CI runs test-lint against that release's tree and runs every test instead of stopping at the first failure.
+
+The pull request needs the repository setting "Allow GitHub Actions to create and approve pull requests"; without it, the workflow pushes the branch and opens an issue with a link that opens the pull request.
+
 ## Tests
 
 - `cargo xtask test` runs the workspace's unit and integration tests with
@@ -577,6 +597,7 @@ Scores and hour estimates are unchanged.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | minor | Upstream releases: a daily workflow merges a new VectorCraft release without its history and opens a pull request, or an issue that lists the conflicts. |
 | 2026-12-02 | patch | Fonts (#10567): the Trunk hook `cargo xtask web-fonts` also publishes the interface's `startup` and `demand` faces under `fonts/ui/`, where `SERVED_FONTS` points; before, the site lacked them and the web interface drew those scripts as missing-glyph boxes. |
 | 2026-11-24 | minor | Fonts: the interface font stack is the framework's, set up by `ui_fonts()` and installed by `embed::install` (fonts-folder faces, the web's served faces, embedders); `theme::install_fonts` is gone and `interface-fonts` changes nothing. |
 | 2026-11-12 | minor | Tests (#6860): compare preset refusal roots after canonicalization and Windows display normalization; canonicalize the script fixture base before constructing `MAIN`. This keeps macOS `/var` → `/private/var` aliases from masking the case-sensitivity checks; no production-code change. |
