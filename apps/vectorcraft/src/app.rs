@@ -240,6 +240,35 @@ pub(crate) fn watch_device_loss(rs: &eframe::egui_wgpu::RenderState, loss: Graph
     rs.set_device_lost_callback(move |reason, msg| loss.report(&ctx, format!("{reason:?}: {msg}")));
 }
 
+/// Show the window when files are opened from the Finder or the Dock, or handed over by a later
+/// launch (#4892): a minimized window comes back and the app takes focus, as a document-based app
+/// does (#3769).
+pub(crate) fn bring_window_forward(ctx: &egui::Context) {
+    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+}
+
+/// Open the command line's `files` now, or, while the choice about a stopped plug-in is up
+/// ([`safe_mode::choosing`]) or plug-ins are still loading (a plug-in may be what reads one),
+/// return them to open once it is made and they have loaded.
+pub(crate) fn open_or_hold(app: &mut VectorcraftApp, files: Vec<String>) -> Vec<String> {
+    if safe_mode::choosing(app) || app.session.plugins_loading() {
+        return files;
+    }
+    open_files(app, files);
+    Vec::new()
+}
+
+/// Open files handed to the app (command line, macOS Finder and Dock, later launches) as documents. A file that
+/// can't be opened is reported to the user and on stderr; the others still open.
+pub(crate) fn open_files(app: &mut VectorcraftApp, files: Vec<String>) {
+    for f in files {
+        if let Err(e) = vectorcraft_ui_egui::io::open_reporting(app, &f) {
+            eprintln!("vectorcraft: {f}: {e}");
+        }
+    }
+}
+
 #[cfg(all(test, feature = "wgpu"))]
 mod tests {
     use eframe::egui_wgpu::{RenderState, RendererOptions, WgpuConfiguration, WgpuSetupCreateNew};
@@ -273,34 +302,5 @@ mod tests {
         let _ = rs.device.poll(wgpu::PollType::Poll);
         assert!(loss.take().is_some(), "the app hears of the loss");
         assert!(rs.is_device_lost(), "egui-wgpu hears of the loss");
-    }
-}
-
-/// Show the window when files are opened from the Finder or the Dock, or handed over by a later
-/// launch (#4892): a minimized window comes back and the app takes focus, as a document-based app
-/// does (#3769).
-pub(crate) fn bring_window_forward(ctx: &egui::Context) {
-    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-}
-
-/// Open the command line's `files` now, or, while the choice about a stopped plug-in is up
-/// ([`safe_mode::choosing`]) or plug-ins are still loading (a plug-in may be what reads one),
-/// return them to open once it is made and they have loaded.
-pub(crate) fn open_or_hold(app: &mut VectorcraftApp, files: Vec<String>) -> Vec<String> {
-    if safe_mode::choosing(app) || app.session.plugins_loading() {
-        return files;
-    }
-    open_files(app, files);
-    Vec::new()
-}
-
-/// Open files handed to the app (command line, macOS Finder and Dock, later launches) as documents. A file that
-/// can't be opened is reported to the user and on stderr; the others still open.
-pub(crate) fn open_files(app: &mut VectorcraftApp, files: Vec<String>) {
-    for f in files {
-        if let Err(e) = vectorcraft_ui_egui::io::open_reporting(app, &f) {
-            eprintln!("vectorcraft: {f}: {e}");
-        }
     }
 }

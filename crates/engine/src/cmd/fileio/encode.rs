@@ -145,17 +145,6 @@ fn dir_len(path: &str, backslash: bool) -> usize {
     at.map_or(0, |i| i + 1)
 }
 
-#[cfg(test)]
-mod dir_tests {
-    #[test]
-    fn a_backslash_is_part_of_a_file_name_where_it_does_not_separate_folders() {
-        assert_eq!(super::dir_len("out/a\\b.svg", false), 4, "the file a\\b.svg is in out/");
-        assert_eq!(super::dir_len("a\\b.svg", false), 0);
-        assert_eq!(super::dir_len("out\\a\\b.svg", true), 6);
-        assert_eq!(super::dir_len("b.svg", true), 0);
-    }
-}
-
 impl Encoded {
     pub(super) fn one(bytes: Vec<u8>) -> Self {
         Self { files: vec![(None, bytes)], ..Self::default() }
@@ -1283,4 +1272,15 @@ fn encode_files(doc: &Document, f: &Format, p: &Value) -> Result<Encoded> {
         _ => return Err(bad(C, format!("no encoder for {} yet", f.label))),
     };
     Ok(Encoded::one(bytes))
+}
+
+#[cfg(test)]
+mod dir_tests {
+    #[test]
+    fn a_backslash_is_part_of_a_file_name_where_it_does_not_separate_folders() {
+        assert_eq!(super::dir_len("out/a\\b.svg", false), 4, "the file a\\b.svg is in out/");
+        assert_eq!(super::dir_len("a\\b.svg", false), 0);
+        assert_eq!(super::dir_len("out\\a\\b.svg", true), 6);
+        assert_eq!(super::dir_len("b.svg", true), 0);
+    }
 }
