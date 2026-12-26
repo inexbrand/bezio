@@ -246,7 +246,7 @@ signed and published. Every bundled asset is listed with its licence in [`ASSETS
 ## Downloads
 
 Builds are published as GitHub releases of [inexbrand/bezio](https://github.com/inexbrand/bezio) (a private
-repository, so you need access to it). Every push to `main` or `release` refreshes the rolling pre-release
+repository, so you need access to it). Every push to `release` refreshes the rolling pre-release
 [`latest-build`](https://github.com/inexbrand/bezio/releases/tag/latest-build); a `v*` tag makes a draft
 release with the same files. `<ver>` in the file names is the version number. How the builds are made is in
 [`docs/releasing.md`](docs/releasing.md).

@@ -1,6 +1,6 @@
 # Releasing Bezio
 
-> **Last updated:** 2026-11-09 · **Change:** major (self-contained release pipeline for inexbrand/bezio: rolling `latest-build` pre-release, tag drafts, optional GitHub Pages)
+> **Last updated:** 2026-12-26 · **Change:** major (green CI on `main` releases the web version only; installers come from `release`, tags or a manual run)
 
 `.github/workflows/release.yml` is self-contained: it checks out only this repository (no shared
 actions, no font or library checkouts from other repositories) and builds everything in the cloud,
@@ -13,12 +13,35 @@ User-facing names say **Bezio**. Files, binaries and ids are lowercase
 
 | Trigger | What happens |
 |---|---|
-| Push to `main` or `release` | Builds every platform below and replaces the assets of the rolling pre-release **`latest-build`**, so its download links stay the same. |
+| CI passes for a push to `main` | Builds the **web version only** from the commit CI tested, keeps it as the artifact `bezio-web-<version>-<commit>` for 90 days and, once a target is set up, publishes it (see [Web releases](#web-releases)). |
+| Push to `release` | Builds every platform below and replaces the assets of the rolling pre-release **`latest-build`**, so its download links stay the same. |
 | Push of a `v*` tag (`v0.4.0`, `v0.4.0-rc.1`) | Builds the same set and creates or updates a **draft** release for that tag. Nobody sees a draft until a maintainer publishes it; a pre-release suffix marks it as a pre-release. |
-| *Actions › Release › Run workflow* | The same build by hand, for a test run. |
+| *Actions › Release › Run workflow* | The web version. Tick *desktop* to build every platform and replace `latest-build`. From `main`, without a version override, it also publishes the site if CI passed for that commit. |
 
-**GitHub Pages (optional).** Set the repository variable `BEZIO_PAGES` to `true` (and *Settings ›
-Pages › Source* to *GitHub Actions*) to also publish the web build on GitHub Pages.
+## Web releases
+
+Nothing is deployed until a target is set up. The one the workflow knows is GitHub Pages:
+
+1. *Settings › Pages › Source*: **GitHub Actions**. Optionally set a custom domain there.
+2. *Settings › Secrets and variables › Actions › Variables*: `BEZIO_PAGES` = `true`.
+3. *Actions › Release › Run workflow* on `main` publishes the current commit; later pushes go out by
+   themselves once CI passes.
+
+Set `BEZIO_PAGES` to anything else to stop deploying; the live site stays as it is.
+
+- **Green CI is required.** The `gate` job looks up the commit's newest finished `ci.yml` run on
+  `main`. Without a successful one the site is not deployed. A push made with a workflow's own
+  `GITHUB_TOKEN` starts no CI, so it releases nothing until CI is run on `main` by hand.
+- **A failure keeps the old version.** A failed build never reaches the `pages` job, and Pages
+  switches sites only when the upload is complete. The job then waits until the site's
+  `version.json` shows the new commit. If only that check fails, look at the site: the new version
+  may be live.
+- **Never backwards.** A commit older than the live one is skipped, since CI runs can finish out of
+  order. To go back, revert on `main`.
+- Nothing here opens the app in a browser, so a build that compiles but fails to start would go live.
+- **Another host:** the artifact is a plain static site for any host
+  ([`packaging/web/README.md`](../packaging/web/README.md)). Version 0.12.0's `.wasm` is 67 MB
+  (23 MB with gzip), over Cloudflare Pages' 25 MiB limit for one file.
 
 ## Cutting a release
 
@@ -31,7 +54,7 @@ Pages › Source* to *GitHub Actions*) to also publish the web build on GitHub P
    ```
 
    Commit the change (`Cargo.toml` + `Cargo.lock`) as a `Release: Bezio v0.4.0` commit whose
-   message says what changed for users. The push refreshes `latest-build`.
+   message says what changed for users. Once CI passes, the push releases the web version.
 2. **Tag it** (`git tag v0.4.0 && git push origin v0.4.0`). The workflow builds the draft release.
 3. **Check the draft.** Download an installer or two and read the job summaries.
 4. **Publish** the draft in the GitHub UI.
@@ -248,6 +271,7 @@ trust closure: all of `.github/` and `packaging/`, including `packaging/env.sh`,
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | major | Web releases: green CI on `main` builds and, once `BEZIO_PAGES` is set, publishes the web version only; the installers and `latest-build` come from `release`, tags or a manual run with *desktop* |
 | 2026-11-09 | major | Bezio: self-contained `release.yml` (pushes to `main`/`release` refresh the `latest-build` pre-release, `v*` tags make draft releases, optional GitHub Pages via `BEZIO_PAGES`); no font or shared-action pins; Bezio file names |
 | 2026-10-14 | minor | RPM glibc floor names libm's `GLIBC_2.35`: RHEL 9's glibc 2.34 provides libc's through backports |
 | 2026-10-12 | minor | RPM dependencies use 64-bit runtime capabilities and enforce glibc 2.35 (#1275); real distro install/start-up checks remain pending |

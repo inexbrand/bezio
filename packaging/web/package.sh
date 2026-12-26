@@ -24,6 +24,9 @@ if grep -Eq '(src|href)="/[^/]' "$SITE/index.html"; then
   echo "error: $SITE/index.html has root-absolute URLs; it would break when served from a sub-path" >&2
   exit 1
 fi
+# What this build is; the release workflow reads it from the live site.
+printf '{"version":"%s","commit":"%s","date":"%s"}\n' \
+  "$VERSION" "$VECTORCRAFT_BUILD_SHA" "$VECTORCRAFT_BUILD_DATE" >"$SITE/version.json"
 
 NAME="bezio-$VERSION-web"
 WORK="$CARGO_TARGET_DIR/web-package"
