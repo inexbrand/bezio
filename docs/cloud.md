@@ -66,8 +66,18 @@ Then open `http://<host>:47910/`. Options: `--listen` (default `127.0.0.1:47910`
 Put it behind a TLS reverse proxy (Caddy, nginx) for anything but a local network: tokens must not
 travel over plain HTTP on the internet.
 
-A web app served from somewhere else can name the server with `?server=https://host:port` (the API
-answers any origin: tokens are never cookies).
+A web app served from somewhere else names its server in the page's `index.html` (the API answers any
+origin: tokens are never cookies):
+
+```html
+<meta name="bezio-server" content="https://cloud.example:8443">
+```
+
+People sign in to that server, and it alone gets their session. An address can't change it: a link
+could otherwise send sessions and passwords to someone else's server. `?server=http://localhost:47910`
+works only when the page is on the same machine too (`localhost`, `127.0.0.1` or `[::1]`), for
+development. A share link may name another server (`&server=…` in its fragment); its file is opened
+with the link's own token, never with the session, and takes no part in live co-editing.
 
 ## Storage
 

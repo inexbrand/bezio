@@ -203,11 +203,11 @@ pub fn poll(app: &mut VectorcraftApp, ctx: &egui::Context) {
 }
 
 /// The active document's cloud file and room address, when it has them.
-fn target(app: &VectorcraftApp) -> Option<(u64, CloudRef, String)> {
+pub(crate) fn target(app: &VectorcraftApp) -> Option<(u64, CloudRef, String)> {
     let uid = app.session.active()?.uid;
     let file = app.cloud.docs.get(&uid)?.clone();
-    // The rooms of the server the page came from.
-    let base = app.cloud.live_url.clone().filter(|_| file.server.is_empty())?;
+    // The rooms are the ones of the server people sign in to, which gets the session on joining.
+    let base = app.cloud.live_url.clone().filter(|_| crate::cloud::on_own_server(app, &file))?;
     let url = format!("{}{LIVE_PATH}{}", base.trim_end_matches('/'), file.id);
     Some((uid, file, url))
 }

@@ -15,7 +15,8 @@ There is no server-side code. Upload the folder's contents anywhere that serves 
 `version.json` says which version and commit the site is.
 
 Drawing, opening, saving and exporting need no server. Accounts, cloud files, share links and live
-co-editing do: `bezio-server` on the same address, or named with `?server=https://host:port`
+co-editing do: `bezio-server` on the same address, or named in `index.html` with
+`<meta name="bezio-server" content="https://host:port">`
 ([`docs/cloud.md`](../../docs/cloud.md)). On a plain static host the app still starts on Sign in,
 where only *Continue without an account* works.
 
