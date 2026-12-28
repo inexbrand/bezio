@@ -1,25 +1,29 @@
 //! Cloud files in the browser: requests go out with `fetch`, the files used are remembered in
 //! `localStorage`, and a share link in the address (`#cloud=<id>.<token>`) opens its file at start.
 //!
-//! New files go to the server the page came from, or to `?server=https://host:port`.
+//! People sign in to the server the page came from, and new files go there, unless the page names
+//! another: `<meta name="bezio-server" content="https://host:port">` ([`configured_server`]). The
+//! address can name one (`?server=`) only between ports of this same machine, for development.
 
 use std::sync::Arc;
 
-use vectorcraft_cloud::account::Session;
-use vectorcraft_cloud::{CloudRef, META_HEADER, ShareLink, valid_server};
+use vectorcraft_cloud::account::{Session, session_key};
+use vectorcraft_cloud::{CloudRef, META_HEADER, ShareLink, configured_server, valid_server};
 use vectorcraft_ui_egui::cloud::{CloudService, HttpReply, HttpRequest, MAX_REMEMBERED, Replies};
 use wasm_bindgen::JsCast as _;
 use wasm_bindgen_futures::JsFuture;
 
 /// Where the remembered files are kept in the browser.
 const FILES_KEY: &str = "vectorcraft-cloud/files";
-/// Where the signed-in session is kept.
-const SESSION_KEY: &str = "bezio/session";
+/// The page's `<meta>` that names the cloud server.
+const SERVER_META: &str = "bezio-server";
 
 /// The cloud service for an app running in `ctx`.
 pub fn service(ctx: egui::Context) -> CloudService {
     let replies: Replies = Arc::default();
     let out = replies.clone();
+    let server = server();
+    let key = session_key(&server);
     CloudService {
         send: Box::new(move |req: HttpRequest| {
             let (out, ctx) = (out.clone(), ctx.clone());
@@ -39,21 +43,36 @@ pub fn service(ctx: egui::Context) -> CloudService {
             }
         }),
         remembered: remembered(),
-        server: query_param("server").filter(|s| valid_server(s)).map(|s| s.trim_end_matches('/').to_string()).unwrap_or_default(),
         app_url: app_url(),
         startup_link: location().and_then(|l| l.hash().ok()).and_then(|h| ShareLink::parse(&h)),
-        remembered_session: local_storage().ok().and_then(|s| s.get_item(SESSION_KEY).ok().flatten()).and_then(|j| serde_json::from_str(&j).ok()),
-        persist_session: Box::new(|session: Option<&Session>| {
+        remembered_session: local_storage().ok().and_then(|s| s.get_item(&key).ok().flatten()).and_then(|j| serde_json::from_str(&j).ok()),
+        persist_session: Box::new(move |session: Option<&Session>| {
             let stored = local_storage().and_then(|s| match session.map(serde_json::to_string) {
-                Some(Ok(json)) => s.set_item(SESSION_KEY, &json).map_err(js),
+                Some(Ok(json)) => s.set_item(&key, &json).map_err(js),
                 Some(Err(e)) => Err(e.to_string()),
-                None => s.remove_item(SESSION_KEY).map_err(js),
+                None => s.remove_item(&key).map_err(js),
             });
             if let Err(e) = stored {
                 log::warn!("session not remembered: {e}");
             }
         }),
+        server,
     }
+}
+
+/// The server people sign in to: the page's own origin (empty), or the one the page names.
+fn server() -> String {
+    let origin = location().and_then(|l| l.origin().ok()).unwrap_or_default();
+    let named = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.query_selector(&format!("meta[name='{SERVER_META}']")).ok().flatten())
+        .and_then(|m| m.get_attribute("content"));
+    let query = query_param("server");
+    let server = configured_server(&origin, named.as_deref(), query.as_deref());
+    if query.is_some_and(|q| q.trim_end_matches('/') != server) {
+        log::warn!("?server= is ignored: only the page itself can name its cloud server");
+    }
+    server
 }
 
 /// Send `req` and wait for the whole answer.

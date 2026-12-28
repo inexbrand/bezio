@@ -1,0 +1,1 @@
+Security: a crafted link can no longer send a signed-in person's session, or the password they type, to another server. Share links that name another server open their file with the link's token alone, `?server=` works only between ports of the same machine, and a site on another address names its server with `<meta name="bezio-server">` in `index.html`.

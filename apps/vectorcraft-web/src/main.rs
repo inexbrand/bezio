@@ -21,7 +21,8 @@
 //! language code) stands in for the browser's languages when the interface language is Automatic.
 //!
 //! URL fragment: `#cloud=<id>.<token>` (a share link, `vectorcraft_cloud::ShareLink`) opens that
-//! cloud file at start; `?server=https://host:port` names the cloud server when it isn't the page's own.
+//! cloud file at start. `<meta name="bezio-server" content="https://host:port">` in the page names the
+//! cloud server when it isn't the page's own; `?server=` does only on this same machine (development).
 
 #[cfg(target_arch = "wasm32")]
 mod api;
