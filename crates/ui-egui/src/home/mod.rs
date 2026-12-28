@@ -606,8 +606,8 @@ fn forget_session(app: &mut VectorcraftApp) {
 }
 
 /// The reference the cloud module opens `entry` with (the session stands in for a token).
-pub fn entry_ref(entry: &FileEntry) -> CloudRef {
-    let mut r = CloudRef::new("", "", &entry.meta);
+pub fn entry_ref(app: &VectorcraftApp, entry: &FileEntry) -> CloudRef {
+    let mut r = CloudRef::new(&server(app), "", &entry.meta);
     r.access = entry.meta.access;
     r
 }
@@ -635,7 +635,7 @@ pub fn want_thumb(app: &mut VectorcraftApp, entry: &FileEntry) {
         return;
     }
     app.home.thumbs.insert(entry.meta.id.clone(), Thumb::Loading);
-    let file = entry_ref(entry);
+    let file = entry_ref(app, entry);
     let req = HttpRequest { tag: 0, method: "GET", url: file.url("/thumb"), headers: crate::cloud::auth(app, &file), body: Vec::new() };
     crate::cloud::send(app, req, Pending::Workspace(Req::Thumb { id: entry.meta.id.clone() }));
 }
@@ -775,14 +775,18 @@ pub fn command(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<V
         })(),
         "account.invite" => (|| {
             need_session(app)?;
-            let team = s("team").or_else(|| app.home.current_team().map(|t| t.id.clone())).ok_or("Create a team first")?;
+            // The team just made counts before `me` lists it.
+            let team =
+                s("team").or_else(|| app.home.current_team().map(|t| t.id.clone())).or_else(|| app.home.team.clone()).ok_or("Create a team first")?;
             let invites: Vec<Invite> = p.get("invites").and_then(|v| serde_json::from_value(v.clone()).ok()).ok_or("invites: [{email, role}]")?;
             request(app, "POST", &format!("{TEAMS}/{team}/invites"), json_body(&invites), Req::FileChanged { what: "Invitations sent" });
             Ok(Value::Null)
         })(),
         "account.createProject" => (|| {
             need_session(app)?;
-            let team = s("team").or_else(|| app.home.current_team().map(|t| t.id.clone())).ok_or("Create a team first")?;
+            // The team just made counts before `me` lists it.
+            let team =
+                s("team").or_else(|| app.home.current_team().map(|t| t.id.clone())).or_else(|| app.home.team.clone()).ok_or("Create a team first")?;
             let req = CreateProject {
                 name: s("name").unwrap_or_default(),
                 preset: s("preset").unwrap_or_default(),
@@ -890,7 +894,8 @@ pub fn command(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<V
         })(),
         "cloud.open" => (|| {
             let e = entry(app, &file()).ok_or("That file isn't listed")?;
-            crate::cloud::open(app, entry_ref(&e));
+            let file = entry_ref(app, &e);
+            crate::cloud::open(app, file);
             Ok(Value::Null)
         })(),
         "cloud.trash" => need_session(app).and_then(|()| file_action(app, &file(), "POST", "/trash", None, "Moved to the trash")),
@@ -927,7 +932,7 @@ pub fn command(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<V
                 return Err("Only the file's owner can make links to it".into());
             }
             let access = if s("access").as_deref() == Some("view") { Access::View } else { Access::Edit };
-            let r = entry_ref(&e);
+            let r = entry_ref(app, &e);
             app.home.pending_link = Some(r.clone());
             let mut headers = crate::cloud::auth(app, &r);
             headers.push(("Content-Type".into(), "application/json".into()));

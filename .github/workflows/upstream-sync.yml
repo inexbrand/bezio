@@ -1,0 +1,96 @@
+# Brings new releases of upstream VectorCraft into Bezio as pull requests, without upstream's
+# history (docs/development.md, "Upstream releases"). The work is in .github/scripts/upstream-sync.py.
+#
+# Upstream content is untrusted. `prepare` merges it with no credentials but a read-only job token
+# that no step passes on; `publish` holds the write token, and neither fetches nor runs upstream
+# content: it checks and pushes the commits `prepare` made. No repository secret is used here, and
+# nothing here merges a pull request.
+name: Upstream sync
+
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Upstream release, e.g. 0.27.0 (empty: the latest)"
+        type: string
+        default: ""
+      publish:
+        description: "Push the result and open the pull request or issue (off: only show it in the run)"
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    # A fork must not sync by itself, and the merge is into main only.
+    if: github.repository == 'inexbrand/bezio' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.detect.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: detect
+        env:
+          VERSION: ${{ inputs.version }}
+        run: python3 .github/scripts/upstream-sync.py detect --version="$VERSION"
+
+  prepare:
+    needs: detect
+    if: needs.detect.outputs.version != ''
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # For `cargo metadata` (Cargo.lock) and `cargo fmt`; no crate is built.
+      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
+        with:
+          toolchain: stable
+          components: rustfmt
+      - name: Merge the release
+        env:
+          VERSION: ${{ needs.detect.outputs.version }}
+        run: python3 .github/scripts/upstream-sync.py prepare --version="$VERSION" --out="$RUNNER_TEMP/sync"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upstream-sync
+          path: ${{ runner.temp }}/sync
+          retention-days: 7
+
+  publish:
+    needs: prepare
+    if: github.event_name == 'schedule' || inputs.publish
+    permissions:
+      contents: write # the sync branch and refs/sync-base/<version>
+      pull-requests: write
+      issues: write # the conflict issue, and labels
+      actions: write # start the checks: a push with this token starts none
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: upstream-sync
+          path: ${{ runner.temp }}/sync
+      - name: Push and open the pull request or issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' && '--manual' || '' }}
+        run: python3 .github/scripts/upstream-sync.py publish --in="$RUNNER_TEMP/sync" ${MANUAL:+"$MANUAL"}

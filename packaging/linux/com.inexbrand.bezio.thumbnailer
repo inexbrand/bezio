@@ -1,0 +1,4 @@
+[Thumbnailer Entry]
+TryExec=bezio-cli
+Exec=bezio-cli thumbnail --size %s %i %o
+MimeType=application/x-bezio;application/x-bezio-template;

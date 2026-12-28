@@ -3,6 +3,8 @@
 //!
 //! Protocol: `vectorcraft_cloud`. Running it: `docs/cloud.md`.
 
+#![doc(test(attr(deny(unsafe_code))))]
+
 pub mod accounts;
 pub mod http;
 pub mod live;

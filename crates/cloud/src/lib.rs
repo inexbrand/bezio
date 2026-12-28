@@ -20,6 +20,8 @@
 //!
 //! Errors answer with a status code and an [`ApiError`] body.
 
+#![doc(test(attr(deny(unsafe_code))))]
+
 use serde::{Deserialize, Serialize};
 
 /// Path prefix of every API request.
@@ -262,6 +264,33 @@ pub fn valid_server(s: &str) -> bool {
     rest.is_some_and(|r| !r.is_empty() && r.len() < 256 && !r.contains(['#', '?', ' ', '"', '<', '>', '\\']))
 }
 
+/// Whether `s` is the `http(s)` address of this same machine: `localhost`, `127.0.0.1` or `[::1]`,
+/// with or without a port, and nothing else after it.
+pub fn is_loopback(s: &str) -> bool {
+    let Some(rest) = s.strip_prefix("https://").or_else(|| s.strip_prefix("http://")) else { return false };
+    let rest = rest.trim_end_matches('/');
+    ["localhost", "127.0.0.1", "[::1]"].iter().any(|host| {
+        rest.strip_prefix(host)
+            .is_some_and(|port| port.is_empty() || port.strip_prefix(':').is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())))
+    })
+}
+
+/// The server a web app at `origin` signs in to and keeps new files on: empty for the page's own
+/// origin, else a base URL.
+///
+/// `named` is what the page itself says (its site's owner chose it). `query` comes from the address,
+/// which anyone can write into a link: a server named there would be sent the passwords typed into
+/// the real site, so it counts only while developing, from this machine to this machine.
+pub fn configured_server(origin: &str, named: Option<&str>, query: Option<&str>) -> String {
+    query
+        .filter(|q| is_loopback(origin) && is_loopback(q))
+        .or(named)
+        .map(|s| s.trim().trim_end_matches('/'))
+        .filter(|s| valid_server(s) && *s != origin)
+        .unwrap_or_default()
+        .to_string()
+}
+
 /// A file name as kept: control characters and path separators dropped, trimmed, at most
 /// [`MAX_NAME_CHARS`] characters, "Untitled" when nothing is left.
 pub fn clean_name(name: &str) -> String {
@@ -333,6 +362,35 @@ mod tests {
         // A server that isn't an http(s) URL is ignored, not followed.
         let link = ShareLink::parse(&format!("#cloud={ID}.{TOKEN}&server=javascript%3Aalert(1)")).unwrap();
         assert_eq!(link.server, None);
+    }
+
+    /// A link can't choose where people sign in: only the page can, or a developer's own machine.
+    #[test]
+    fn the_address_names_a_server_only_on_the_same_machine() {
+        let site = "https://bezio.example";
+        let evil = Some("https://evil.example");
+        assert_eq!(configured_server(site, None, evil), "");
+        assert_eq!(configured_server(site, None, Some("http://localhost:47910")), "");
+        assert_eq!(configured_server(site, Some("https://cloud.example/"), evil), "https://cloud.example");
+        assert_eq!(configured_server(site, Some(site), None), "", "the page's own origin");
+        assert_eq!(configured_server(site, Some("javascript:alert(1)"), None), "");
+
+        let dev = "http://localhost:8080";
+        assert_eq!(configured_server(dev, None, Some("http://127.0.0.1:47910/")), "http://127.0.0.1:47910");
+        assert_eq!(configured_server(dev, None, evil), "");
+        for lookalike in [
+            "http://localhost.evil.example",
+            "http://localhost@evil.example",
+            "http://localhost:80@evil.example",
+            "http://127.0.0.1.evil.example",
+            "http://localhost:47910/x",
+            "http://localhost:",
+            "localhost:47910",
+        ] {
+            assert!(!is_loopback(lookalike), "{lookalike}");
+            assert_eq!(configured_server(dev, None, Some(lookalike)), "", "{lookalike}");
+        }
+        assert!(is_loopback("http://[::1]:47910") && is_loopback("https://localhost"));
     }
 
     #[test]

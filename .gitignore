@@ -7,3 +7,5 @@ plan/
 .DS_Store
 # A local fonts folder for the optional CRAFT_FONTS_DIR build option, if kept inside the checkout
 /fonts-dir
+# The Python packaging helpers' bytecode.
+__pycache__/

@@ -1,0 +1,1 @@
+A daily workflow looks for new releases of upstream VectorCraft and merges them without upstream's history: it opens a pull request when the merge is clean, and an issue that lists the conflicted files when it is not. It never merges by itself. CI recognizes a sync by the recorded upstream version instead of a branch name.

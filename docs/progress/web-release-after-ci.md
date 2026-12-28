@@ -1,0 +1,1 @@
+A push to `main` now releases the web version only, after CI passes: the site is kept as a versioned artifact and goes to GitHub Pages once `BEZIO_PAGES` is `true` (nothing is deployed until then). The desktop installers and `latest-build` come from the `release` branch, `v*` tags or a manual run.

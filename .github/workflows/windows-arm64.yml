@@ -3,23 +3,17 @@
 # installs the MSI silently and runs the installed CLI.
 name: Windows ARM64
 
+# Nightly on main and on pushes to `release` (dependency and runner-image drift shows up within a
+# day, and always before a release ships), and on PRs that change the Windows packaging itself.
 on:
+  schedule:
+    - cron: "3 5 * * *"
   push:
-    branches: [main]
-    paths:
-      - ".github/workflows/windows-arm64.yml"
-      - "packaging/windows/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "crates/**"
+    branches: [release]
   pull_request:
-    branches: [main]
     paths:
-      - ".github/workflows/windows-arm64.yml"
-      - "packaging/windows/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "crates/**"
+      - .github/workflows/windows-arm64.yml
+      - packaging/windows/**
   workflow_dispatch:
 
 concurrency:
@@ -62,7 +56,9 @@ jobs:
           $msi = Get-Item dist/release/bezio-*-windows-arm64.msi
           $p = Start-Process msiexec.exe -ArgumentList '/i', "`"$($msi.FullName)`"", '/qn', '/l*v', 'msi-install.log' -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content msi-install.log -Tail 50; throw "msiexec exited with $($p.ExitCode)" }
-          & "$env:ProgramFiles\Bezio\bezio-cli.exe" --version
+          # A silent install with no ALLUSERS is per-user (install-policy.wxi), so it lands in the
+          # account's Programs folder.
+          & "$env:LOCALAPPDATA\Programs\inexbrand\Bezio\bezio-cli.exe" --version
           if ($LASTEXITCODE -ne 0) { throw "bezio-cli --version exited with $LASTEXITCODE" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

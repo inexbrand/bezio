@@ -9,8 +9,16 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="theme-color" content="#262626">
   <title>Bezio</title>
-  <link data-trunk rel="icon" type="image/png" href="../../assets/brand/bezio-mark-128.png" />
+  <!-- Tab and home-screen icons: the Bezio mark, copied from assets/brand. -->
+  <link data-trunk rel="copy-file" href="../../assets/brand/bezio-mark.svg" data-target-path="icons" />
+  <link data-trunk rel="copy-file" href="../../assets/brand/bezio-mark-128.png" data-target-path="icons" />
+  <link data-trunk rel="copy-file" href="../../assets/brand/bezio-mark-256.png" data-target-path="icons" />
+  <link rel="icon" type="image/svg+xml" href="icons/bezio-mark.svg">
+  <link rel="icon" type="image/png" sizes="128x128" href="icons/bezio-mark-128.png">
+  <link rel="apple-touch-icon" href="icons/bezio-mark-256.png">
   <link data-trunk rel="rust" data-bin="bezio-web" data-wasm-opt="z" data-weak-refs />
+  <!-- The plug-in worker: checks plug-ins being installed and runs filters off the page (apps/vectorcraft-plugin-worker). -->
+  <link data-trunk rel="rust" href="../vectorcraft-plugin-worker/Cargo.toml" data-bin="vectorcraft-plugin-worker" data-type="worker" data-loader-shim data-wasm-opt="z" />
   <style>
     /* iPad: no page scroll, bounce, pinch zoom, text selection or callout; the app takes the gestures. */
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #262626;

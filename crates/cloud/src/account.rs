@@ -41,6 +41,12 @@ pub const SESSION_HEADER: &str = "X-Session";
 /// Header naming the project an upload goes into.
 pub const PROJECT_HEADER: &str = "X-Project";
 
+/// The name a device keeps the session with `server` under (empty: the web app's own origin). Each
+/// server has its own, so one server's session is never read back for another.
+pub fn session_key(server: &str) -> String {
+    if server.is_empty() { "bezio/session".to_string() } else { format!("bezio/session@{server}") }
+}
+
 /// Shortest password accepted.
 pub const MIN_PASSWORD: usize = 8;
 /// Longest password accepted (hashing a huge one is a cheap way to load the server).
@@ -414,6 +420,14 @@ fn translit(c: char) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_server_keeps_its_own_session() {
+        // Sessions kept before there were others stay where they are.
+        assert_eq!(session_key(""), "bezio/session");
+        assert_ne!(session_key("https://a.example"), session_key(""));
+        assert_ne!(session_key("https://a.example"), session_key("https://b.example"));
+    }
 
     #[test]
     fn initials_emails_labels_and_slugs() {

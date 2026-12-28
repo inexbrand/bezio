@@ -69,7 +69,8 @@ pub struct CloudService {
     pub persist: PersistFn,
     /// The files remembered from before (read once, on the first frame).
     pub remembered: Vec<CloudRef>,
-    /// The server new files go to: its base URL, or empty for the page's own origin.
+    /// The server people sign in to and new files go to: its base URL without a final `/`, or empty
+    /// for the page's own origin. The only one that gets the session, so never one a link names.
     pub server: String,
     /// The web app's address, which share links point at.
     pub app_url: String,
@@ -531,12 +532,18 @@ pub(crate) fn send(app: &mut VectorcraftApp, mut req: HttpRequest, pending: Pend
     (service.send)(req);
 }
 
+/// Whether `file` is on the server the person signs in to. A share link can name any other server.
+pub(crate) fn on_own_server(app: &VectorcraftApp, file: &CloudRef) -> bool {
+    app.services.cloud.as_ref().is_some_and(|c| c.server == file.server)
+}
+
 /// The headers that let a request at `file` through: its token, and the session when signed in
-/// (a file the person owns or their team shares needs no token of its own).
+/// (a file the person owns or their team shares needs no token of its own). Only the server that
+/// gave the session gets it: any other one could act as the person with it.
 pub(crate) fn auth(app: &VectorcraftApp, file: &CloudRef) -> Vec<(String, String)> {
-    let session = app.home.session.as_ref().map(|s| s.token.clone());
-    let token = if file.token.is_empty() { session.clone().unwrap_or_default() } else { file.token.clone() };
-    let mut h = vec![("Authorization".into(), format!("Bearer {token}"))];
+    let session = app.home.session.as_ref().filter(|_| on_own_server(app, file)).map(|s| s.token.clone());
+    let token = if file.token.is_empty() { session.clone() } else { Some(file.token.clone()) };
+    let mut h: Vec<(String, String)> = token.map(|t| ("Authorization".into(), format!("Bearer {t}"))).into_iter().collect();
     if let Some(s) = session {
         h.push((vectorcraft_cloud::account::SESSION_HEADER.into(), s));
     }
@@ -584,6 +591,11 @@ mod tests {
 
     /// An app whose cloud requests are kept in the returned list, to be answered by hand.
     fn app() -> (VectorcraftApp, Sent, Kept) {
+        app_on("")
+    }
+
+    /// [`app`], signing in to `server`.
+    fn app_on(server: &str) -> (VectorcraftApp, Sent, Kept) {
         let sent = Arc::new(Mutex::new(Vec::new()));
         let kept = Arc::new(Mutex::new(Vec::new()));
         let (s, k) = (sent.clone(), kept.clone());
@@ -593,7 +605,7 @@ mod tests {
                 replies: Arc::default(),
                 persist: Box::new(move |f| k.lock().unwrap().push(f.to_vec())),
                 remembered: Vec::new(),
-                server: String::new(),
+                server: server.into(),
                 app_url: "http://localhost:47910/".into(),
                 startup_link: None,
                 remembered_session: None,
@@ -602,6 +614,8 @@ mod tests {
             ..Default::default()
         };
         let mut app = VectorcraftApp::new(vectorcraft_engine::Session::new(), services);
+        // The window's dialog host, as the first frame gives it (the conflict question opens there).
+        app.ui_ctx = Some(crate::testing::ui_context());
         poll(&mut app);
         (app, sent, kept)
     }
@@ -644,8 +658,13 @@ mod tests {
         let body = serde_json::to_vec(&ApiError { error: "stale".into(), version: Some(2) }).unwrap();
         answer(&mut app, HttpReply { tag: put.tag, status: 409, body, ..Default::default() });
         assert!(app.session.active().unwrap().is_dirty());
-        assert_eq!(app.ui.dialog.as_ref().map(|d| d.kind.as_str()), Some(confirm::KIND));
-        crate::dialogs::confirm(&mut app).unwrap();
+        let (_, _, command) = confirm::open_question(&app).expect("the user is asked");
+        assert_eq!(command, "cloud.save");
+        let ctx = app.ui_ctx.clone().unwrap_or_default();
+        let dialogs = app.dialogs().unwrap();
+        let id = dialogs.with(|host| host.open_dialogs()).last().map(|d| d.id).unwrap();
+        dialogs.with(|host| host.confirm_by_id(&ctx, id));
+        crate::dialogs::host::pump(&mut app, &ctx);
         let forced = sent.lock().unwrap().pop().unwrap();
         assert!(!forced.headers.iter().any(|(k, _)| k == BASE_VERSION_HEADER));
         let body = serde_json::to_vec(&meta(3, Access::Owner)).unwrap();
@@ -690,6 +709,53 @@ mod tests {
         assert!(get.headers.contains(&("Authorization".into(), format!("Bearer {OWNER}"))));
         remember(&mut app, CloudRef::new("", &view, &meta(2, Access::View)));
         assert_eq!(app.cloud.files.iter().map(|f| (f.access, f.token.as_str(), f.version)).collect::<Vec<_>>(), [(Access::Owner, OWNER, 2)]);
+    }
+
+    /// A link to another server opens its file with the link's token alone: the session would let that
+    /// server act as the person.
+    #[test]
+    fn only_the_server_people_sign_in_to_gets_the_session() {
+        use vectorcraft_cloud::account::{SESSION_HEADER, Session, User};
+        const SESSION: &str = "cccccccccccccccccccccccccccccccc";
+        let user = User { id: "d".repeat(32), name: "Aziz".into(), email: "aziz@example.com".into(), color: 1 };
+        let evil = "https://evil.example";
+        for own in ["", "https://cloud.example"] {
+            let (mut app, sent, _) = app_on(own);
+            app.home.session = Some(Session { token: SESSION.into(), user: user.clone() });
+            sent.lock().unwrap().clear();
+
+            let link = ShareLink { server: Some(evil.into()), id: ID.into(), token: OWNER.into() };
+            open_link(&mut app, &link.url("http://localhost:47910/")).unwrap();
+            let file = CloudRef::new(evil, OWNER, &meta(1, Access::Owner));
+            app.cloud.files = vec![file.clone(), CloudRef { token: String::new(), ..file.clone() }];
+            refresh(&mut app);
+            load_links(&mut app, &file);
+            create_link(&mut app, &file, Access::View);
+            rename(&mut app, &file, "New");
+            remove(&mut app, &file);
+            let foreign = std::mem::take(&mut *sent.lock().unwrap());
+            assert_eq!(foreign.len(), 7);
+            for r in &foreign {
+                assert!(r.url.starts_with(evil), "{}", r.url);
+                assert!(!r.headers.iter().any(|(k, v)| k == SESSION_HEADER || v.contains(SESSION)), "{} {}: {:?}", r.method, r.url, r.headers);
+            }
+            assert!(foreign[0].headers.contains(&("Authorization".into(), format!("Bearer {OWNER}"))), "the link's own token opens it");
+
+            // The person's own files still open with the session.
+            let mine = CloudRef::new(own, "", &meta(1, Access::Owner));
+            let headers = auth(&app, &mine);
+            assert!(headers.contains(&(SESSION_HEADER.into(), SESSION.into())));
+            assert!(headers.contains(&("Authorization".into(), format!("Bearer {SESSION}"))));
+
+            // Live rooms are the own server's: a file from elsewhere doesn't join them.
+            app.cloud.live_url = Some("wss://live.example".into());
+            app.run("file.new", json!({})).unwrap();
+            let uid = app.session.active().unwrap().uid;
+            app.cloud.docs.insert(uid, file);
+            assert!(crate::live::target(&app).is_none());
+            app.cloud.docs.insert(uid, mine);
+            assert!(crate::live::target(&app).is_some());
+        }
     }
 
     #[test]
