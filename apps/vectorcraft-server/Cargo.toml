@@ -24,7 +24,7 @@ log = { workspace = true }
 # A small blocking HTTP server (worker threads, no async runtime).
 tiny_http = "0.12"
 # Hashes of tokens: the server never keeps a token itself.
-sha2 = "0.10"
+sha2 = "0.11"
 # Ids and tokens: 128 bits from the operating system's random numbers.
 getrandom = "0.4"
 env_logger = { version = "0.11", default-features = false, features = ["humantime"] }
